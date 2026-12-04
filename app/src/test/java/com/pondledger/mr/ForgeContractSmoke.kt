@@ -8,7 +8,7 @@ class ForgeContractSmoke {
     @Test
     fun frenzyProtectsTheTriggerAndFinalMomentThenRestoresNormalRisk() {
         val ready = ForgeGame.start(3, 19L).takeRelic(0).grab(Ore.CRYSTAL.ordinal).place()
-            .copy(charge = 10, grade = 8, value = 800, strikes = 10)
+            .copy(charge = 10, grade = 8, value = 800.toBigInteger(), strikes = 10)
         for (precise in listOf(false, true)) {
             val first = ready.strike(precise)
             val finalMoment = first.tick(first.frenzyDurationMs - 1)
@@ -59,7 +59,7 @@ class ForgeContractSmoke {
                         assertEquals(g, g.openRelics().cancelRelics())
                         if (g.tribute >= g.quota) g.prepareBell()
                         else if (g.offerValue >= g.quota - g.tribute ||
-                            g.offerValue * g.blanks >= g.quota + g.quota / 4) g.offer()
+                            g.offerValue * g.blanks.toBigInteger() >= g.quota + g.quota / 4.toBigInteger()) g.offer()
                         else g.strike().tick(450)
                     }
                     Phase.DUSK -> g.ringBell()
@@ -67,7 +67,7 @@ class ForgeContractSmoke {
                 }
             }
             assertEquals("contract length $length day ${g.day}", Phase.WON, g.phase)
-            assertTrue(g.totalStrikes > 0 && g.lifetime > 0)
+            assertTrue(g.totalStrikes > 0 && g.lifetime.signum() > 0)
             if (length == 24) {
                 var trial = g.faceDragon()
                 while (trial.phase == Phase.DRAGON) trial = trial.hitRune(trial.rune)

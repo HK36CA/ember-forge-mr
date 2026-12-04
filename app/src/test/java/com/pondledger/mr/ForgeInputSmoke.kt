@@ -341,9 +341,9 @@ class ForgeInputSmoke {
         frame(480,1f,eye)
         assertTrue("Confirmation starts the visible swing; no score before impact",events.isEmpty())
         assertTrue(picker.echoPose!=null)
-        frame(580,1f,eye)
+        frame(510,1f,eye)
         assertEquals(held.inBench(bench),picker.hammerPose)
-        frame(711,1f,eye)
+        frame(533,1f,eye)
         assertEquals(listOf(ForgePress(0,1,precise=true)),events)
         val face=picker.echoPose!!.face
         assertEquals(center.y,face.y,.0001f)
@@ -363,5 +363,41 @@ class ForgeInputSmoke {
             if(!config.assistedSwing)assertTrue(panelHits.isEmpty())
         }
         assertEquals("Explicit seated assistance animates the panel strike",listOf(ForgePress(0,-1)),panelHits)
+        val fastPanel=ForgePicking()
+        val assistedHits=mutableListOf<ForgePress>()
+        fun panelAt(t:Long,id:Int) {
+            fastPanel.acceptFrame(bench,assist.copy(panelStrikeSerial=id,strikeSerial=assistedHits.size),
+                t,null,emptyList(),.82f,.40f,{},{ assistedHits+=it },{})
+        }
+        panelAt(1000,0)
+        for (id in 1..6) {
+            val start = 1000L + 100L*id
+            panelAt(start,id)
+            panelAt(start+30,id)
+            assertEquals(id-1,assistedHits.size)
+            panelAt(start+55,id)
+        }
+        assertEquals("Seated assistance accepts six separate strikes at 600 BPM",6,assistedHits.size)
+
+        // Six fresh strokes at 600 BPM, followed by resting on the work, must give exactly six hits.
+        for (source in listOf(1,3)) {
+            val quick = ForgePicking()
+            val strikes = mutableListOf<ForgePress>()
+            var serial = 0
+            fun quickFrame(time:Long, height:Float) {
+                val pose = globalPose(HammerPose.atFace(center.copy(y=center.y+height),faceDown))
+                quick.acceptFrame(bench,state.copy(strikeSerial=serial),time,null,
+                    listOf(Pointer(away,pose.position,0f,source,hammer=pose)),.82f,.40f,{},{ strikes+=it; serial++ },{})
+            }
+            repeat(6) { beat ->
+                val start = 1000L + beat*100
+                quickFrame(start,.062f)
+                quickFrame(start+25,.030f)
+                quickFrame(start+50,-.006f)
+                quickFrame(start+75,-.003f)
+            }
+            quickFrame(1610,-.005f)
+            assertEquals("One contact per stroke for tracked source $source",6,strikes.size)
+        }
     }
 }

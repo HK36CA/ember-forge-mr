@@ -27,12 +27,15 @@ private enum class Finish(val rgb: Int, val roughness: Float, val metallic: Floa
     STITCH(0xA7805C, .80f, .01f),
     IRON(0x526370, .48f, .52f, ForgeFinish.BLUED),
     FACE(0xCDDAE2, .30f, .70f, ForgeFinish.STEEL),
-    COPPER(0xD58B56, .37f, .59f, ForgeFinish.COPPER)
+    COPPER(0xD58B56, .37f, .59f, ForgeFinish.COPPER),
+    LACQUER(0xF25620, .24f, .24f)
 }
 
 /** One mesh batch per finish. Geometry retains its true local grip and face positions. */
 internal class ForgeHammer(root: Entity, private val echo: Boolean = false,
-    private val bindFinish: (ForgeFinish, Entity) -> Unit = { _, _ -> }) : AutoCloseable {
+    private val bindFinish: (ForgeFinish, Entity) -> Unit = { _, _ -> }, variant: Int = 0) : AutoCloseable {
+    private val pattern = variant.coerceIn(0, 8) / 3
+    private val headStyle = variant.coerceIn(0, 8) % 3
     private val entity = Entity().apply {
         setName(if (echo) "RemoteHammerEcho" else "SmithingHammer")
         enabled = false
@@ -46,7 +49,7 @@ internal class ForgeHammer(root: Entity, private val echo: Boolean = false,
 
     init {
         try {
-            for ((finish, batch) in hammerGeometry()) {
+            for ((finish, batch) in hammerGeometry(headStyle)) {
                 // Shrink the echo about the striking face, so even its final landing pose stays exact.
                 val renderPositions = if (echo) batch.positions.map { vertex ->
                     val face = hammerFaceLocal
@@ -103,8 +106,17 @@ internal class ForgeHammer(root: Entity, private val echo: Boolean = false,
         part.setName("Hammer_${finish.name}")
         entity.addChild(part)
         part.components.set(ModelComponent(mesh, material))
-        if (!echo) finish.surface?.let { bindFinish(it, part) }
+        if (!echo) surfaceFor(finish)?.let { bindFinish(it, part) }
         if (position != null) part.components[TransformComponent::class.java]?.position = position.vector()
+    }
+
+    private fun surfaceFor(finish: Finish): ForgeFinish? = when {
+        pattern == 1 && finish == Finish.IRON -> ForgeFinish.JADE
+        pattern == 2 && finish == Finish.IRON -> ForgeFinish.LAPIS
+        pattern == 1 && finish == Finish.COPPER -> ForgeFinish.BRASS
+        pattern == 2 && finish == Finish.COPPER -> ForgeFinish.STEEL
+        pattern == 2 && finish == Finish.HICKORY -> ForgeFinish.OAK
+        else -> finish.surface
     }
 
     private fun makeMaterial(finish: Finish): PhysicallyBasedMaterial {
@@ -112,8 +124,15 @@ internal class ForgeHammer(root: Entity, private val echo: Boolean = false,
             Finish.IRON, Finish.HICKORY -> 0xD77832
             Finish.LEATHER -> 0xA65538
             Finish.FACE -> 0xFFF1AF
-            Finish.STITCH, Finish.COPPER -> 0xFFD677
-        } else finish.rgb
+            Finish.STITCH, Finish.COPPER, Finish.LACQUER -> 0xFFD677
+        } else when {
+            finish == Finish.LACQUER -> listOf(0xFF4B17,0x00EFA1,0x366CFF)[pattern]
+            pattern == 1 && finish == Finish.IRON -> 0x08B977
+            pattern == 2 && finish == Finish.IRON -> 0x244ADE
+            pattern == 1 && finish == Finish.COPPER -> 0xE2BE6F
+            pattern == 2 && finish == Finish.COPPER -> 0xCBD8E4
+            else -> finish.rgb
+        }
         fun linear(shift: Int): Float {
             val s = ((rgb shr shift) and 255) / 255f
             return if (s < .04045f) s / 12.92f else ((s + .055f) / 1.055f).pow(2.4f)
@@ -127,7 +146,7 @@ internal class ForgeHammer(root: Entity, private val echo: Boolean = false,
                 setBaseColor(Color4(r, g, b, 1f))
                 setMetallic(if (echo) .12f else finish.metallic)
                 setRoughness(finish.roughness)
-                val glow = if (echo) .78f else .15f
+                val glow = if (echo) .78f else if (finish == Finish.LACQUER) .34f else .15f
                 setEmissiveColor(Color4(r * glow, g * glow, b * glow, 1f))
                 toGlobal()
             }
@@ -239,7 +258,12 @@ private fun Batch.linkHeadRings(front: List<Point>, back: List<Point>) {
     }
 }
 
-private fun hammerGeometry(): Map<Finish, Batch> {
+private fun sphereRing(z: Float, radius: Float): List<Point> = List(8) { i ->
+    val angle = PI / 8 + i * PI / 4
+    Point(radius * cos(angle).toFloat(), hammerFaceLocal.y + radius * sin(angle).toFloat(), z)
+}
+
+private fun hammerGeometry(headStyle: Int): Map<Finish, Batch> {
     val batches = Finish.values().associateWith { Batch() }
     val wood = batches.getValue(Finish.HICKORY)
     val leather = batches.getValue(Finish.LEATHER)
@@ -247,6 +271,7 @@ private fun hammerGeometry(): Map<Finish, Batch> {
     val iron = batches.getValue(Finish.IRON)
     val face = batches.getValue(Finish.FACE)
     val copper = batches.getValue(Finish.COPPER)
+    val enamel = batches.getValue(Finish.LACQUER)
     val y = hammerFaceLocal.y
     val z = hammerFaceLocal.z
 
@@ -293,6 +318,9 @@ private fun hammerGeometry(): Map<Finish, Batch> {
     }
     copper.handle(Section(-.071f,.0164f,.0204f), Section(-.067f,.0164f,.0205f))
     copper.handle(Section(.055f,.0144f,.0185f), Section(.060f,.0142f,.0183f))
+    // Fired enamel on the neck reads above the hand even when the cheek faces away.
+    copper.handle(Section(.090f,.015f,.0185f,.001f),Section(.112f,.0151f,.0186f,.002f))
+    enamel.handle(Section(.093f,.0153f,.0188f,.001f),Section(.109f,.0154f,.0189f,.002f))
     iron.handle(Section(.171f,.0133f,.0168f,.003f), Section(.199f,.0144f,.0174f,.002f))
     copper.handle(Section(.172f,.0137f,.0172f,.003f), Section(.178f,.0137f,.0172f,.003f))
     copper.handle(Section(.192f,.0145f,.0176f,.002f), Section(.197f,.0147f,.0178f,.002f))
@@ -304,9 +332,15 @@ private fun hammerGeometry(): Map<Finish, Batch> {
     val waist = headRing(-.040f,.019f,.019f)
     val eye = headRing(-.015f,.025f,.0245f)
     val poll = headRing(.021f,.025f,.0245f)
-    val backSlope = headRing(.059f,.022f,.012f)
-    val peen = headRing(.078f,.019f,.005f)
-    val tip = headRing(.081f,.0175f,.0041f)
+    val rear = when (headStyle) {
+        1 -> listOf(headRing(.032f,.013f,.013f),sphereRing(.041f,.012f),
+            sphereRing(.048f,.023f),sphereRing(.059f,.029f),sphereRing(.071f,.028f),
+            sphereRing(.081f,.022f),sphereRing(.089f,.012f),sphereRing(.091f,.005f))
+        2 -> listOf(headRing(.031f,.022f,.023f),headRing(.037f,.030f,.030f),
+            headRing(.046f,.032f,.033f),headRing(.066f,.032f,.033f),headRing(.071f,.028f,.029f))
+        else -> listOf(headRing(.059f,.022f,.012f),headRing(.078f,.019f,.005f),headRing(.081f,.0175f,.0041f))
+    }
+    val tip = rear.last()
     for (i in front.indices) {
         val next = (i + 1) % front.size
         face.triangle(hammerFaceLocal, front[next], front[i])
@@ -314,8 +348,16 @@ private fun hammerGeometry(): Map<Finish, Batch> {
     }
     face.linkHeadRings(front, bevel)
     face.linkHeadRings(bevel, rim)
-    for ((a,b) in listOf(rim,waist,eye,poll,backSlope,peen).zipWithNext()) iron.linkHeadRings(a,b)
-    face.linkHeadRings(peen, tip)
+    for ((a,b) in (listOf(rim,waist,eye,poll) + rear.dropLast(1)).zipWithNext()) iron.linkHeadRings(a,b)
+    face.linkHeadRings(rear[rear.lastIndex-1], tip)
+    if (headStyle == 1) {
+        copper.linkHeadRings(headRing(.033f,.0134f,.0134f),headRing(.037f,.0134f,.0134f))
+    } else if (headStyle == 2) {
+        copper.linkHeadRings(headRing(.049f,.0323f,.0333f),headRing(.053f,.0323f,.0333f))
+        copper.linkHeadRings(headRing(.059f,.0323f,.0333f),headRing(.063f,.0323f,.0333f))
+        iron.handle(Section(.080f,.015f,.019f),Section(.089f,.017f,.021f),
+            Section(.095f,.014f,.0175f),count=8)
+    }
 
     // A hickory through-tenon and narrow wedge sit proud of the crown.
     wood.handle(Section(y + .0242f,.0102f,.0138f), Section(y + .026f,.0098f,.0133f))
@@ -330,8 +372,8 @@ private fun hammerGeometry(): Map<Finish, Batch> {
                 Point(x,y+.007f,start),Point(x,y+.007f,start+.0028f),
                 Point(x,y+.000f,start+.0088f),Point(x,y-.007f,start+.0028f))
             for ((a,b,c) in listOf(Triple(0,1,4),Triple(0,4,5),Triple(1,2,3),Triple(1,3,4))) {
-                if (side > 0) copper.triangle(points[a],points[b],points[c])
-                else copper.triangle(points[a],points[c],points[b])
+                if (side > 0) enamel.triangle(points[a],points[b],points[c])
+                else enamel.triangle(points[a],points[c],points[b])
             }
         }
     }

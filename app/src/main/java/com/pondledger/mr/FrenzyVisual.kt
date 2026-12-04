@@ -1,5 +1,6 @@
 package com.pondledger.mr
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,26 +28,61 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.pondledger.mr.theme.ForgeSwatch
+import kotlin.math.abs
+import kotlin.math.sqrt
 
-private val spectrum = listOf(ForgeSwatch.FrenzyRose, ForgeSwatch.FrenzyAmber, ForgeSwatch.FrenzyLime,
-    ForgeSwatch.FrenzyMint, ForgeSwatch.FrenzyIce, ForgeSwatch.FrenzyBlue, ForgeSwatch.FrenzyLilac).map { it.color }
+// Sweep in HSV to retain chroma between primary colours. Interpolating display colours
+// through a perceptual colour space produces muted midpoints on this small attachment.
+private fun neon(degrees: Float, brightness: Float = 1f): Color {
+    val hue = (degrees % 360f + 360f) % 360f
+    val base = Color.hsv(hue, .99f, brightness)
+    if (hue !in 207f..291f) return base
+    // Pure display blue has very low luminance. Lift it towards azure on the way in
+    // and violet on the way out while retaining a dark RGB channel.
+    val violet = ((hue - 239f) / 8f).coerceIn(0f,1f)
+    val lift = ((hue-207f)/12f).coerceIn(0f,1f) * ((291f-hue)/12f).coerceIn(0f,1f)
+    return base.copy(red = maxOf(base.red, .69f * sqrt(violet) * lift),
+        green = maxOf(base.green, .42f * sqrt(1f-violet) * lift))
+}
 
-private fun spectralColor(phase: Float): Color {
-    val whole = phase.toInt()
-    return lerp(spectrum[whole % spectrum.size], spectrum[(whole + 1) % spectrum.size], phase - whole)
+/** A single measured layout supplies the corona, dark keyline and the illuminated letter face. */
+@Composable
+private fun NeonLetter(text: String, type: TextStyle, hue: Float, sweep: Float, pulse: Float, glowing: Boolean = true) {
+    val measurer = rememberTextMeasurer()
+    val glyph = remember(measurer, text, type) { measurer.measure(text, type, maxLines = 1, softWrap = false) }
+    val density = LocalDensity.current
+    val width = with(density) { glyph.size.width.toDp() }
+    val height = with(density) { glyph.size.height.toDp() }
+    Canvas(Modifier.size(width,height)) {
+        val dark = ForgeSwatch.FrenzyInk.color
+        val base = neon(hue)
+        if (glowing) {
+            val halo = Shadow(base.copy(alpha = .85f), Offset.Zero, (2.6f + .8f * pulse).dp.toPx())
+            drawText(glyph, color = base.copy(alpha = .48f), shadow = halo,
+                drawStyle = Stroke((2.35f + .7f * pulse).dp.toPx()))
+        }
+        drawText(glyph, color = dark, drawStyle = Stroke(1.65.dp.toPx()))
+        // The slash of light changes hue inside the ink; even the brightest stop retains saturation.
+        val line = size.width.coerceAtLeast(1f)
+        val center = sweep.coerceIn(-.55f, 1.55f)
+        val brush = Brush.linearGradient(
+            colorStops = arrayOf(0f to neon(hue - 9f,.89f), .32f to base, .52f to neon(hue + 31f),
+                .68f to base, 1f to neon(hue + 8f,.95f)),
+            start = Offset((center - .45f) * line, size.height * .12f),
+            end = Offset((center + .48f) * line, size.height * .73f))
+        drawText(glyph, brush = brush)
+    }
 }
 
 private fun edge(left:Float,top:Float,right:Float,bottom:Float,cut:Float) = Path().apply {
@@ -74,18 +111,14 @@ internal fun FrenzySignal(remainingMs:Int, durationMs:Int, compact:Boolean, type
     val launch=(1f-elapsed/340f).coerceIn(0f,1f)
     val urgent=left<=2000
     val pulse=FrenzyRhythm.pulse(left)
-    val title=remember(elapsed) {
-        buildAnnotatedString {
-            "狂热入神".forEachIndexed { i,glyph ->
-                // Different glyphs occupy different parts of the spectrum even on the first frame.
-                withStyle(SpanStyle(color=spectralColor(elapsed/270f + i*1.82f))) { append(glyph) }
-            }
-        }
-    }
+    val phase = (elapsed * .130f) % 360f
+    val speed = if (urgent) 760f else 980f
+    val sweep = if (urgent) ((duration - 2000) / 980f + (2000 - left) / speed) % 1f else (elapsed / speed) % 1f
+    val sweepAcross = sweep * 6f - 1f
     val tenths=(left+99)/100
     val countdown="${tenths/10}.${tenths%10}"
     val paper=ForgeSwatch.FrenzyPaper.color
-    val urgentInk=ForgeSwatch.FrenzyDeadline.color
+    val urgentInk=neon(29f + 20f * pulse)
     val rail=ForgeSwatch.FrenzyRail.color
     val bed=ForgeSwatch.FrenzyInk.color
     // These are physical sign letters. The compact attachment has a fixed size in the scene.
@@ -96,7 +129,9 @@ internal fun FrenzySignal(remainingMs:Int, durationMs:Int, compact:Boolean, type
     val titleLine=with(density){(if(compact)33 else 37).dp.toSp()}
     val timeLine=with(density){(if(compact)33 else 38).dp.toSp()}
     val fineLine=with(density){18.dp.toSp()}
-    val titleShadow=Shadow(Color.Black,Offset(0f,with(density){1.4.dp.toPx()}),with(density){2.dp.toPx()})
+    val titleType=remember(type,titleSize,titleLine) { type.copy(fontSize=titleSize,lineHeight=titleLine,fontWeight=FontWeight.Black) }
+    val timeType=remember(type,timeSize,timeLine) { type.copy(fontSize=timeSize,lineHeight=timeLine,fontWeight=FontWeight.Bold,fontFamily=FontFamily.Monospace) }
+
     Box(modifier.clearAndSetSemantics {
         contentDescription="狂热入神，免损伤和损毁"
         stateDescription="剩余 ${(sample+999)/1000} 秒"
@@ -105,7 +140,7 @@ internal fun FrenzySignal(remainingMs:Int, durationMs:Int, compact:Boolean, type
         val pad=2.dp.toPx()
         val outline=edge(pad,pad,size.width-pad,size.height-pad,cut)
         drawPath(outline,bed)
-        drawPath(outline,Brush.horizontalGradient(listOf(spectrum[0],spectrum[6],spectrum[4])),
+        drawPath(outline,Brush.horizontalGradient(listOf(neon(323f+phase),neon(279f+phase),neon(177f+phase))),
             style=Stroke((1.25f+launch*1.25f).dp.toPx()))
         // The inset ten-part track and its moving tip carry timing without a background flash.
         val start=12.dp.toPx()
@@ -127,20 +162,37 @@ internal fun FrenzySignal(remainingMs:Int, durationMs:Int, compact:Boolean, type
             val x=start+i*(segment+gap)
             tick(x,segment,rail)
             val active=(progress*10f-i).coerceIn(0f,1f)
-            tick(x,active*segment,if(urgent)urgentInk else spectralColor(i*.64f+.12f))
+            tick(x,active*segment,if(urgent)urgentInk else neon(i*28f+phase))
         }
+        // A coloured charge travels only along the upper edge. The sign bed never flashes.
+        val rayX = start + sweep * (end - start)
+        val rayLength = (if (compact) 22 else 39).dp.toPx()
+        val rayY = pad + 1.dp.toPx()
+        val rayStart = maxOf(start,rayX-rayLength)
+        if (rayX > rayStart) {
+            drawLine(Brush.horizontalGradient(listOf(Color.Transparent, neon(phase+159f)), rayStart, rayX),
+                Offset(rayStart,rayY), Offset(rayX,rayY), (1.55f+.7f*pulse).dp.toPx())
+        }
+        // Cool dying sparks at the true end of the ten-part timer.
+        val tip = start + (end-start) * progress
+        if (pulse > 0f) drawCircle(urgentInk.copy(alpha=.65f*pulse), (1.8f + pulse*.9f).dp.toPx(),
+            Offset(tip.coerceIn(start,end), top))
     }) {
         Row(Modifier.fillMaxSize().padding(start=(if(compact)13 else 17).dp,end=(if(compact)12 else 16).dp,
             bottom=(if(compact)7 else 9).dp),verticalAlignment=Alignment.CenterVertically) {
-            BasicText(title,modifier=Modifier.graphicsLayer {
-                scaleX=1f+.055f*launch;scaleY=scaleX
-            },style=type.copy(fontSize=titleSize,lineHeight=titleLine,fontWeight=FontWeight.Black,shadow=titleShadow),
-                maxLines=1,softWrap=false)
+            Row(Modifier.graphicsLayer { scaleX=1f+.045f*launch;scaleY=scaleX },
+                horizontalArrangement = Arrangement.spacedBy(1.4.dp)) {
+                "狂热入神".forEachIndexed { i, character ->
+                    val crest = (1f - abs(sweepAcross - i - .5f)).coerceIn(0f,1f)
+                    NeonLetter(character.toString(), titleType, 331f + i*73f + phase,
+                        sweepAcross-i, maxOf(crest,launch,pulse*.72f))
+                }
+            }
             if(!compact){
                 Spacer(Modifier.width(17.dp))
                 Column(verticalArrangement=Arrangement.Center) {
                     BasicText(if(urgent)"即将结束" else "保护已开启",
-                        style=type.copy(color=if(urgent)urgentInk else paper,fontSize=fine,lineHeight=fineLine,fontWeight=FontWeight.Bold),
+                        style=type.copy(color=if(urgent)urgentInk else neon(161f),fontSize=fine,lineHeight=fineLine,fontWeight=FontWeight.Bold),
                         maxLines=1,softWrap=false)
                     BasicText("免损伤 · 免损毁",style=type.copy(color=ForgeSwatch.LedgerCoolAsh.color,
                         fontSize=fine,lineHeight=fineLine),maxLines=1,softWrap=false)
@@ -148,10 +200,15 @@ internal fun FrenzySignal(remainingMs:Int, durationMs:Int, compact:Boolean, type
             }
             Spacer(Modifier.weight(1f))
             Row(verticalAlignment=Alignment.CenterVertically) {
-                BasicText(countdown,modifier=Modifier.graphicsLayer{
-                    scaleX=1f+.08f*pulse;scaleY=scaleX
-                },style=type.copy(color=if(urgent)urgentInk else paper,fontFamily=FontFamily.Monospace,
-                    fontWeight=FontWeight.Bold,fontSize=timeSize,lineHeight=timeLine),maxLines=1,softWrap=false)
+                Box(Modifier.graphicsLayer {
+                    scaleX=1f+(if(left<=1000).095f else .06f)*pulse;scaleY=scaleX
+                }) {
+                    NeonLetter(countdown,timeType, when {
+                        left<=1000 -> 15f+pulse*24f
+                        urgent -> 32f+pulse*17f
+                        else -> 177f
+                    }, if(urgent)pulse else .5f, pulse, glowing=urgent)
+                }
                 Spacer(Modifier.width(4.dp))
                 BasicText("秒",style=type.copy(color=paper,fontSize=fine,lineHeight=fineLine,fontWeight=FontWeight.Bold),maxLines=1)
             }

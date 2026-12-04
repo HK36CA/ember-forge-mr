@@ -24,7 +24,7 @@ class CommissionSmoke {
 
         val repeat = sent.grab(Ore.SILVER.ordinal).place().strike(true)
         assertFalse(repeat.commissionReady)
-        assertEquals(0L, repeat.commissionBonusNow)
+        assertEquals(0.toBigInteger(), repeat.commissionBonusNow)
         val later = repeat.offer()
         assertEquals(sent.tribute + repeat.offerValue, later.tribute)
         assertEquals(1, later.commissionsCompleted)

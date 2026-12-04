@@ -1,6 +1,7 @@
 package com.pondledger.mr
 
 import com.pondledger.mr.theme.ForgeSwatch
+import com.pondledger.mr.content.BladePreview
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -50,9 +51,9 @@ private fun TableText(copy: String, size: Int = 18, color: Color = ForgeSwatch.L
 }
 
 @Composable
-private fun TableKey(label: String, accent: Boolean = false, click: () -> Unit) {
+private fun TableKey(label: String, accent: Boolean = false, modifier: Modifier = Modifier, click: () -> Unit) {
     Button(
-        onClick = click,
+        onClick = click, modifier = modifier,
         colors = ButtonDefaults.buttonColors(
             containerColor = if (accent) ForgeSwatch.LedgerHotBrass.color else ForgeSwatch.LedgerColdIron.color,
             contentColor = if (accent) ForgeSwatch.LedgerDarkInk.color else ForgeSwatch.LedgerParchment.color
@@ -80,8 +81,12 @@ fun ForgeTablePanel(s: ForgeSession, g: ForgeGame) {
             val date = if (g.endless) "无尽 · 第 ${g.day} 日" else "第 ${g.day} / ${g.days} 日"
             Column(modifier = Modifier.weight(1f)) {
                 TableText(date, 19, ForgeSwatch.LedgerHotBrass.color, true)
-                TableText("贡盘 ${points(g.tribute)} / ${points(g.quota)}    余胚 ${g.blanks}    龙怒 ${g.anger}/3", 16, ForgeSwatch.LedgerCoolAsh.color)
+                TableText("贡盘 ${compactPoints(g.tribute)} / ${compactPoints(g.quota)}    余胚 ${g.blanks}    龙怒 ${g.anger}/3", 16, ForgeSwatch.LedgerCoolAsh.color)
             }
+            if (g.phase == Phase.FORGE && s.assistedSwing) {
+                TableKey("辅助落锤", accent = s.spotLocked || s.selected == 0) { s.action(0) }
+            }
+            if (g.phase == Phase.FORGE && g.tribute >= g.quota) TableKey("提前敲钟", click = s::prepareBell)
             TableKey("遗物册") { s.details(Page.BOOK) }
             TableKey("暂停", click = s::pause)
         }
@@ -155,7 +160,7 @@ private fun MaterialChoice(s: ForgeSession, g: ForgeGame) {
         CommissionHint(g, onAnvil = false)
         TableText("靠近铁砧再松开握键或张开手指；远处也可点「放上铁砧」。", 17, ForgeSwatch.LedgerCoolAsh.color)
         TableRow {
-            TableKey("放上铁砧", true, s::place)
+            TableKey("放上铁砧", true, click = s::place)
             TableKey("放回料架", click = s::drop)
         }
         return
@@ -173,12 +178,6 @@ private fun MaterialChoice(s: ForgeSession, g: ForgeGame) {
         }
     }
     TableText(g.last, 15, ForgeSwatch.LedgerCoolAsh.color)
-}
-
-private fun compactPoints(value: Long): String = when {
-    value >= 100_000_000 -> java.lang.String.format(java.util.Locale.ROOT, "%.1f亿", value / 100_000_000.0)
-    value >= 100_000 -> java.lang.String.format(java.util.Locale.ROOT, "%.1f万", value / 10_000.0)
-    else -> points(value)
 }
 
 @Composable
@@ -202,7 +201,7 @@ private fun ForgeHeat(g: ForgeGame) {
         TableRow {
             FrenzySignal(g.frenzyMs, g.frenzyDurationMs, false, PicoTheme.typography.bodyLarge,
                 Modifier.weight(1f).height(56.dp))
-            TableText("进贡 ${compactPoints(g.totalOfferValue)}", 17, ForgeSwatch.LedgerCoolAsh.color)
+            TableText("进贡 +${compactPoints(g.totalOfferValue)}  ·  售剑 +${compactPoints(g.value)} 金币", 16, ForgeSwatch.LedgerCoolAsh.color)
         }
         return
     }
@@ -225,16 +224,19 @@ private fun ForgeHeat(g: ForgeGame) {
             }
         }
         Spacer(Modifier.weight(1f))
-        TableText("进贡 ${compactPoints(g.totalOfferValue)}", 17, ForgeSwatch.LedgerCoolAsh.color)
+        TableText("进贡 +${compactPoints(g.totalOfferValue)}  ·  售剑 +${compactPoints(g.value)} 金币", 16, ForgeSwatch.LedgerCoolAsh.color)
     }
 }
 
 @Composable
 private fun ForgeReadings(s: ForgeSession, g: ForgeGame) {
     TableRow {
-        TableText("${g.swordName}  +${g.grade}", 28, bold = true)
-        Spacer(Modifier.width(6.dp))
-        TableText("剑值 ${points(g.value)}", 26, ForgeSwatch.LedgerHotBrass.color, true)
+        BladePreview(g.look, Modifier.size(145.dp, 43.dp))
+        Column(Modifier.weight(1f)) {
+            TableText("${g.swordName}  +${g.grade}", 24, bold = true)
+            TableText(g.look.styleName, 15, ForgeSwatch.LedgerCoolAsh.color)
+        }
+        TableText("剑值 ${compactPoints(g.value)}", 22, ForgeSwatch.LedgerHotBrass.color, true)
     }
     val guide = when {
         s.assistedSwing && s.spotLocked -> "精准点已瞄准。点「辅助落锤」，锤头会落在光环上。"
@@ -264,12 +266,11 @@ private fun ForgeReadings(s: ForgeSession, g: ForgeGame) {
 @Composable
 private fun ForgeActions(s: ForgeSession, g: ForgeGame) {
     TableRow {
-        if (s.assistedSwing) {
-            TableKey("辅助落锤", accent = s.spotLocked || s.selected == 0) { s.action(0) }
-        }
-        TableKey(if (g.commissionReady) "进贡交单" else "进贡", accent = s.selected == 1 || g.commissionReady) { s.action(1) }
-        TableKey(if (g.merchantHere) "遗物 / 幽商" else "换遗物", accent = s.selected == 2) { s.action(2) }
-        if (g.tribute >= g.quota) TableKey("提前敲钟", click = s::prepareBell)
+        TableKey(if (g.commissionReady) "进贡交单" else "进贡", accent = s.selected == 1 || g.commissionReady,
+            modifier = Modifier.weight(1f)) { s.action(1) }
+        TableKey("整剑卖出", modifier = Modifier.weight(1f), click = s::sellBlade)
+        TableKey(if (g.merchantHere) "换遗物 / 幽商" else "换遗物", accent = s.selected == 2, modifier = Modifier.weight(1f)) { s.action(2) }
+        TableKey("永久收藏", modifier = Modifier.weight(1f), click = s::collectBlade)
     }
 }
 
@@ -278,14 +279,14 @@ private fun DayBell(s: ForgeSession, g: ForgeGame) {
     val paid = g.tribute >= g.quota
     TableText(if (paid) "今日贡额已齐" else "今天的贡盘不足", 30, bold = true)
     TableText(
-        if (paid) "贡盘比目标多 ${points(g.tribute - g.quota)} 点。敲钟结束今天，余贡随日结清。"
+        if (paid) "超额 ${compactPoints(g.tribute - g.quota)} 贡值。敲钟后按 70% 结为 ${compactPoints(g.surplusPayout)} 金币。"
         else "还差 ${points(g.quota - g.tribute)} 点。敲钟将增加一格龙怒；三格会终止契约。"
     )
     val orderResult = if (g.commissionPaid) "已交付" else "未交，敲钟后到期"
     TableText("今日委托「${g.commission.title}」$orderResult    ·    累计精准 ${g.precisionHits} 锤", 17, ForgeSwatch.LedgerHotBrass.color)
     if (g.blanks > 0) TableText("尚有 ${g.blanks} 枚剑胚，敲钟后随本日一同结清。", 17, ForgeSwatch.LedgerCoolAsh.color)
     TableRow {
-        TableKey("敲贡钟", true, s::ringBell)
+        TableKey("敲贡钟", true, click = s::ringBell)
         if (g.blanks > 0) TableKey("继续锻造", click = s::cancelBell)
     }
 }
@@ -315,7 +316,7 @@ private fun ContractEnd(s: ForgeSession, g: ForgeGame) {
     TableText("委托 ${g.commissionsCompleted} 单    酬金 +${points(g.commissionEarnings)}", 18, ForgeSwatch.LedgerHotBrass.color)
     TableText("最高剑值 ${points(g.best)}    累计进贡 ${points(g.lifetime)}    总锤数 ${g.totalStrikes}    精准 ${g.precisionHits}", 17, ForgeSwatch.LedgerCoolAsh.color)
     TableRow {
-        if (g.days == 24 && g.phase == Phase.WON) TableKey("挑战守印巨龙", true, s::dragon)
+        if (g.days == 24 && g.phase == Phase.WON) TableKey("挑战守印巨龙", true, click = s::dragon)
         if (g.days == 24 && g.phase != Phase.LOST) TableKey("续签无尽", click = s::endless)
         if (g.phase == Phase.LOST) TableKey("重开契约", true) { s.start(g.days) }
         TableKey("回到首页", click = s::home)

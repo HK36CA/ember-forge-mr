@@ -1,12 +1,14 @@
 package com.pondledger.mr
 
+import java.math.BigInteger
+
 /** The day's single optional commission uses the same blade and tribute tray as normal play. */
 data class Commission(
     val title: String,
     val ore: Ore,
     val minGrade: Int,
     val minPrecision: Int,
-    val reward: Long
+    val reward: BigInteger
 ) {
     val requirement: String
         get() = listOfNotNull(
@@ -29,13 +31,13 @@ data class Commission(
             Request("守炉徽记", Ore.IRON, 1, 1)
         )
 
-        fun forDay(day: Int, quota: Long): Commission {
+        fun forDay(day: Int, quota: BigInteger): Commission {
             val index = (day.coerceAtLeast(1) - 1) % requests.size
             val request = requests[index]
             val grade = request.grade + if (request.grade > 0) (day / 7).coerceIn(0, 2) else 0
             val hits = request.hits + if (request.hits > 0 && day >= 13) 1 else 0
             val percent = 10 + (grade.coerceAtMost(4) * 2) + (hits.coerceAtMost(3) * 3)
-            val reward = ((quota * percent + 99) / 100).coerceAtLeast(3)
+            val reward = ((quota * percent.toBigInteger() + 99.toBigInteger()) / 100.toBigInteger()).max(3.toBigInteger())
             return Commission(request.title, request.ore, grade, hits, reward)
         }
     }

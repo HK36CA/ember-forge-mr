@@ -184,6 +184,8 @@ internal class ForgePicking {
     private var since=0L
     private var reported=-1
     private var lastAction=Long.MIN_VALUE/2
+    private var lastImpact=Long.MIN_VALUE/2
+    private var lastAssistStart=Long.MIN_VALUE/2
     private var previousActive=false
     private var holder:Int?=null
     private var hasMaterial=false
@@ -262,7 +264,7 @@ internal class ForgePicking {
             else -> null
         }
         val key=spot?.let{state.strikeSerial to state.spotT}
-        if(key!=spotKey){dwell.reset();spotKey=key;stroke.retarget()}
+        if(key!=spotKey){dwell.reset();spotKey=key}
         dwell.update(sight,now,eyeSampleAt)
         spotLocked=dwell.target==BLADE_GAZE && dwell.locked
         gazeMark=if(sight!=null && localEye!=null) {
@@ -285,20 +287,26 @@ internal class ForgePicking {
                 remote=null;echoPose=null
             }else {
                 val elapsed=now-playing.started
-                if(!playing.delivered && elapsed>=228){
+                if(!playing.delivered && elapsed>=ForgeCadence.ASSIST_CONTACT_MS && now-lastImpact>=ForgeCadence.MIN_STRIKE_MS){
                     // Display at least one impact frame even after a delayed display tick.
                     echoPose=HammerPose.atFace(playing.contact,HammerRotation.pitch(-90f))
                     playing.delivered=true
-                    lastAction=now
+                    lastImpact=now
                     lastImpactPoint=playing.contact
                     press(ForgePress(0,playing.source,precise=playing.precision))
+                    // A release on the contact frame must arm the next deliberate press.
+                    for(p in pointers) if((p.press ?: 1f)<=.28f) armed[p.id]=true
                     return
                 }
-                if(elapsed<413){echoPose=playing.pose(now,playing.start);return}
+                if(!playing.delivered || elapsed<ForgeCadence.ASSIST_END_MS){
+                    echoPose=playing.pose(now,playing.start)
+                    for(p in pointers) if((p.press ?: 1f)<=.28f) armed[p.id]=true
+                    return
+                }
                 remote=null;echoPose=null;stroke.reset()
             }
         }
-        if(panelRequest && forging && state.assistedSwing){
+        if(panelRequest && forging && state.assistedSwing && now-lastAssistStart>=ForgeCadence.MIN_STRIKE_MS){
             startRemote(state,spot,state.panelPrecise && spot!=null,-1,now)
             return
         }
@@ -389,9 +397,9 @@ internal class ForgePicking {
         val activePose=poses[source]
         if(forging && activePose!=null){
             val sampleTime=pointers.firstOrNull{it.id==source}?.hammerSampleAt ?: now
-            val impact=stroke.update(activePose,sampleTime,spot)
-            if(impact!=null && now-lastAction>=340L){
-                lastAction=now
+            val impact=stroke.update(activePose,sampleTime,spot,state.bladeLook?.appearance?.shape ?: -1)
+            if(impact!=null && now-lastImpact>=ForgeCadence.MIN_STRIKE_MS){
+                lastImpact=now
                 lastImpactPoint=impact.point
                 press(ForgePress(0,source!!,precise=impact.centered || spotLocked))
                 return
@@ -411,7 +419,10 @@ internal class ForgePicking {
             reported=next
             focus(next)
         }
-        request?.takeIf{now-lastAction>=220L}?.let{
+        request?.takeIf{
+            if(it.type==ForgeInputAction.Use && it.station==0 && forging) now-lastAssistStart>=ForgeCadence.MIN_STRIKE_MS
+            else now-lastAction>=220L
+        }?.let{
             if(it.type==ForgeInputAction.Grab) {
                 holder=it.source;holdLostAt=null
                 if(reported!=it.station){reported=it.station;focus(it.station)}
@@ -478,7 +489,7 @@ internal class ForgePicking {
         val start=HammerPose.atFace(hit+Point(.019f,.075f,.042f),HammerRotation.pitch(-50f))
         remote=RemoteHammer(start,hit,precise,source,now,s.strikeSerial,s.spotT)
         echoPose=start
-        lastAction=now
+        lastAssistStart=now
         stroke.consume()
     }
 }

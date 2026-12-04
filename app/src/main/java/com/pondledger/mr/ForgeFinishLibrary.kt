@@ -35,6 +35,8 @@ internal class ForgeFinishLibrary : AutoCloseable {
         waiting[finish]?.add(entity)
     }
 
+    fun forgetPending(entity:Entity){ waiting.values.forEach{it.remove(entity)} }
+
     /** This material keeps its own heat colour and emission while it shares the metal albedo. */
     fun bindAlbedo(finish:ForgeFinish,material:PhysicallyBasedMaterial) {
         if(closed || !material.valid)return
@@ -93,6 +95,8 @@ internal class ForgeFinishLibrary : AutoCloseable {
             pbr.setMetallic(finish.metallic)
             pbr.setRoughness(finish.roughness)
             if(finish==ForgeFinish.DRAGONCRYSTAL)pbr.setEmissiveColor(Color4(.018f,.06f,.022f,1f))
+            if(finish==ForgeFinish.JADE)pbr.setEmissiveColor(Color4(.003f,.068f,.040f,1f))
+            if(finish==ForgeFinish.LAPIS)pbr.setEmissiveColor(Color4(.005f,.019f,.085f,1f))
             pbr.toGlobal()
             loaded[finish]=Resources(pbr,map)
             texture=null

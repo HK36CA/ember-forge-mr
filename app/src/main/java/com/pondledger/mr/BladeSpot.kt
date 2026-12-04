@@ -6,7 +6,7 @@ import kotlin.math.sin
 internal data class HammerImpact(val point:Point,val centered:Boolean)
 
 /** The blade model, visible target and hit plane all use this one placement in bench metres. */
-internal data class BladeSpot(val center:Point,val lift:Float=0f) {
+internal data class BladeSpot(val center:Point,val lift:Float=0f,val shape:Int=-1) {
     fun contains(point:Point):Boolean = withinRadius(point,RADIUS)
 
     private fun withinRadius(point:Point,r:Float):Boolean {
@@ -36,6 +36,8 @@ internal data class BladeSpot(val center:Point,val lift:Float=0f) {
         private val upper=listOf(0,7,1,0,6,7,1,7,8,1,8,2,2,8,3,3,8,4,4,8,5,5,8,7,5,7,6)
         val meshIndices=upper+listOf(0,1,9,1,2,9,2,3,9,3,4,9,4,5,9,5,6,9,6,0,9)
         private val upperFaces=upper.chunked(3).map{(a,b,c)->BladeTriangle(profile[a],profile[b],profile[c])}
+        private val galleryFaces=GallerySword.shapes.map{mesh->mesh.top.chunked(3).map{(a,b,c)->
+            BladeTriangle(mesh.vertices[a],mesh.vertices[b],mesh.vertices[c])}}
         private val samples=listOf(hammerFaceLocal)+hammerFaceOutline
 
         private fun inBlade(p:Point,lift:Float):Point{
@@ -45,7 +47,7 @@ internal data class BladeSpot(val center:Point,val lift:Float=0f) {
         }
 
         /** Sweep the polished face against the same upper bevel triangles that are drawn. */
-        fun impact(a:HammerPose,b:HammerPose,spot:BladeSpot?):HammerImpact?{
+        fun impact(a:HammerPose,b:HammerPose,spot:BladeSpot?,shape:Int=spot?.shape ?: -1):HammerImpact?{
             val lift=spot?.lift ?: 0f
             if(b.face.y>base.y+lift+.040f || a.face.y<base.y+lift-.032f)return null
             var earliest=Float.POSITIVE_INFINITY
@@ -56,7 +58,7 @@ internal data class BladeSpot(val center:Point,val lift:Float=0f) {
                 val start=inBlade(from,lift)
                 val end=inBlade(to,lift)
                 if(end.y>=start.y-.0001f)continue
-                for(surface in upperFaces){
+                for(surface in galleryFaces.getOrNull(shape) ?: upperFaces){
                     val t=surface.crossing(start,end) ?: continue
                     if(t<earliest){
                         earliest=t
@@ -72,6 +74,13 @@ internal data class BladeSpot(val center:Point,val lift:Float=0f) {
         fun from(state:ForgeSceneState,lift:Float=0f):BladeSpot? {
             if(!state.active || !state.precisionOn || state.dragon || state.materialMode) return null
             val x=-.076f+.101f*state.spotT.coerceIn(0f,1f)
+            val shape=state.bladeLook?.appearance?.shape ?: -1
+            val mesh=GallerySword.shapes.getOrNull(shape)
+            if(mesh!=null){
+                val p=mesh.topPoint(x*scale.x)
+                return BladeSpot(Point(anvilTarget.x+base.x+c*p.x+s*p.z,
+                    base.y+lift+p.y+.0012f,anvilTarget.z+base.z-s*p.x+c*p.z),lift,shape)
+            }
             // Raised ridge runs from (-.098, .004) to (.045, .007) in blade-local coordinates.
             val ridge=(.004f+(x+.098f)*(.003f/.143f))*scale.y
             val station=anvilTarget
@@ -107,12 +116,11 @@ internal class ForgeStroke {
     private var spent=false
     private var returnedLow=false
     val primed:Boolean get()=armedAt!=null && !spent
-    fun retarget() { previous=null;armedAt=null }
     fun reset() { previous=null;armedAt=null;spent=false;returnedLow=false }
     fun consume() { armedAt=null;spent=true;returnedLow=false }
 
     /** An ordinary blade strike and a centered precision strike both require actual tool contact. */
-    fun update(pose:HammerPose,now:Long,spot:BladeSpot?):HammerImpact? {
+    fun update(pose:HammerPose,now:Long,spot:BladeSpot?,shape:Int=spot?.shape ?: -1):HammerImpact? {
         val anchor=anvilTarget
         val plane=spot?.center?.y ?: (BladeSpot.base.y+.006f)
         val point=pose.face
@@ -130,12 +138,12 @@ internal class ForgeStroke {
         val flipped=last!=null && !pose.rotation.reachableFrom(last.rotation,elapsed)
         if(last==null || elapsed !in 1L..120L || flipped || (gripJump!=null && gripJump.dot(gripJump)>maxTravel*maxTravel)) {
             armedAt=null
-            if(!spent && point.y-plane in .085f.. .28f) armedAt=now
+            if(!spent && point.y-plane in .048f.. .28f) armedAt=now
             return null
         }
         val h=point.y-plane
-        if(h<.046f) returnedLow=true
-        if(h in .085f.. .28f) {
+        if(h<.020f) returnedLow=true
+        if(h in .048f.. .28f) {
             if(returnedLow){spent=false;returnedLow=false}
             if(!spent) armedAt=now
         }
@@ -143,7 +151,7 @@ internal class ForgeStroke {
         if(now-raised>550){armedAt=null;return null}
         if(spent || now-raised<12L) return null
         if((last.face.y-point.y)*1000f/elapsed<.18f)return null
-        val impact=BladeSpot.impact(last,pose,spot) ?: return null
+        val impact=BladeSpot.impact(last,pose,spot,shape) ?: return null
         consume()
         returnedLow=true
         return impact

@@ -244,8 +244,8 @@ internal fun WorkshopBoardSample(game:ForgeGame?,editing:Boolean) {
                 WorkshopText(if(editing)"读数板位置预览" else "工坊账板", 20, ForgeSwatch.WorkshopBronze.color, bold = true)
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     WorkshopText(if(game==null)"今日贡盘" else "第 ${game.day} 日  ·  今日贡盘", 23, ForgeSwatch.WorkshopSecondary.color)
-                    WorkshopText(game?.let{"${points(it.tribute)} / ${points(it.quota)}"} ?: "待签约",
-                        if(game!=null && game.quota>=1000000L)40 else 58, bold = true, maxLines = 1)
+                    WorkshopText(game?.let{"${compactPoints(it.tribute)} / ${compactPoints(it.quota)}"} ?: "待签约",
+                        if(game!=null && game.quota >= 1000000.toBigInteger()) 40 else 58, bold = true, maxLines = 1)
                     WorkshopText(game?.commission?.let{"今日委托 · ${it.title}"} ?: "在面前的菜单选择契约，开始营业。", 17, ForgeSwatch.WorkshopSecondary.color)
                 }
                 if(editing) WorkshopText("移动下方把手，让这行字落在舒服的视线高度。", 19)

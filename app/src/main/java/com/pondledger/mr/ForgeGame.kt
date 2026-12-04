@@ -1,7 +1,7 @@
 package com.pondledger.mr
 
 import kotlin.math.max
-import kotlin.math.pow
+import java.math.BigInteger
 import kotlin.math.roundToLong
 import kotlin.random.Random
 
@@ -41,32 +41,49 @@ data class Lot(val weights: List<Int>) {
 /** All amounts are fictional tribute points. The saved generator state makes a resumed strike deterministic. */
 data class ForgeGame(
     val days: Int, val rng: Long, val phase: Phase = Phase.GIFT,
-    val day: Int = 1, val blanks: Int = 3, val tribute: Long = 0, val anger: Int = 0,
-    val grade: Int = 0, val value: Long = 6, val charge: Int = 0, val frenzyMs: Int = 0,
+    val day: Int = 1, val blanks: Int = 3, val tribute: BigInteger = BigInteger.ZERO, val anger: Int = 0,
+    val grade: Int = 0, val value: BigInteger = 6.toBigInteger(), val charge: Int = 0, val frenzyMs: Int = 0,
     val dents: Int = 0, val bonus: Int = 0, val strikes: Int = 0, val totalStrikes: Int = 0,
     val relics: List<Int> = List(Relic.entries.size) { 0 }, val shelf: List<Int> = listOf(0,1,2),
-    val best: Long = 0, val lifetime: Long = 0, val last: String = "先挑选一件开炉赠礼。",
+    val best: BigInteger = BigInteger.ZERO, val lifetime: BigInteger = BigInteger.ZERO, val last: String = "先挑选一件开炉赠礼。",
     val dragonHp: Int = 0, val shields: Int = 3, val rune: Int = 0, val endless: Boolean = false,
     val ore: Int = 0, val held: Int = -1,
     val tickets: List<Int> = listOf(0,0,0), val lastTradeDay: Int = 0,
     val spotLane: Int = 2, val precisionHits: Int = 0,
     val bladePrecisionHits: Int = 0, val commissionPaidDay: Int = 0,
-    val commissionsCompleted: Int = 0, val commissionEarnings: Long = 0
+    val commissionsCompleted: Int = 0, val commissionEarnings: BigInteger = BigInteger.ZERO,
+    val look: BladeLook = BladeLook(rng), val hammerVariant: Int = 0,
+    val grandfatheredQuota: BigInteger? = null
 ) {
     companion object {
-        const val LIMIT = 900_000_000_000L
-        fun start(days: Int, seed: Long = Random.nextLong()) =
-            ForgeGame(days = if (days == 24) 24 else 3, rng = seed).newShelf()
+        private val longTributes = listOf(20, 34, 58, 98, 167, 284, 483, 821, 1396, 2373, 4035, 6860, 11662, 19827, 33709, 57309, 97432, 165647, 281619, 478786, 813994, 1383888, 2352775, 4000000).map { it.toBigInteger() }
+        fun start(days: Int, seed: Long = Random.nextLong(), inherited: List<Int> = emptyList(), hammerVariant: Int = 0): ForgeGame {
+            var budget = 5
+            val inventory = List(Relic.entries.size) { i ->
+                val count = (inherited.getOrNull(i) ?: 0).coerceIn(0, budget)
+                budget -= count
+                count
+            }
+            return ForgeGame(days = if (days == 24) 24 else 3, rng = seed, relics = inventory,
+                hammerVariant = hammerVariant.coerceIn(0,8)).newShelf()
+        }
     }
-    val quota: Long get() {
-        if (days == 3) return listOf(22L, 32L, 46L)[(day - 1).coerceIn(0, 2)]
-        // A readable early curve and a four-million-point final tribute, then 30% per endless day.
-        val base = if (day <= 24) 20.0 * (4_000_000.0 / 20).pow((day - 1) / 23.0)
-                   else 4_000_000.0 * 1.3.pow(day - 24)
-        return base.coerceAtMost(LIMIT.toDouble()).roundToLong()
+    internal val baselineQuota: BigInteger get() {
+        if (days == 3) return listOf(22,32,46)[(day-1).coerceIn(0,2)].toBigInteger()
+        if (day <= 24) return longTributes[(day-1).coerceAtLeast(0)]
+        val n = day - 24
+        val divisor = BigInteger.TEN.pow(n)
+        return (longTributes.last() * 13.toBigInteger().pow(n) + divisor.shiftRight(1)) / divisor
     }
-    val swordName get() = listOf("灰铁", "赤铜", "流银", "星辉", "龙纹")[(grade / 3).coerceIn(0, 4)] +
-            listOf("庭剑", "月刃", "仪剑")[(day + 3 - blanks).mod(3)]
+    val quota: BigInteger get() {
+        grandfatheredQuota?.let { return it }
+        if (days == 3 || day <= 6) return baselineQuota
+        // From day 7 through 24, dragon demand ramps independently of raw ore: ×1 → ×7.
+        val step = (day - 6).coerceIn(0,18)
+        return baselineQuota.percent(324 + 6 * step * step,324)
+    }
+    val surplusPayout: BigInteger get() = (tribute - quota).max(BigInteger.ZERO) * 7.toBigInteger() / BigInteger.TEN
+    val swordName get() = listOf("灰铁", "赤铜", "流银", "星辉", "龙纹")[(grade / 3).coerceIn(0, 4)] + look.formName
     val isFrenzy get() = frenzyMs > 0
     val frenzyDurationMs get() = 4_000 + 1_000 * count(Relic.GLASS)
     val spotT get() = spotLane.coerceIn(0, 4) / 4f
@@ -74,9 +91,8 @@ data class ForgeGame(
     val commissionPaid get() = commissionPaidDay == day
     val commissionReady get() = phase == Phase.FORGE && !commissionPaid &&
             commission.accepts(ore, grade, bladePrecisionHits)
-    val commissionBonusNow get() = if (commissionReady)
-        commission.reward.coerceAtMost((LIMIT - tribute - offerValue).coerceAtLeast(0L)) else 0L
-    val totalOfferValue get() = (offerValue + commissionBonusNow).coerceAtMost((LIMIT - tribute).coerceAtLeast(0L))
+    val commissionBonusNow get() = if (commissionReady) commission.reward else BigInteger.ZERO
+    val totalOfferValue get() = offerValue + commissionBonusNow
     val merchantHere get() = (day % 4 == 0 || (days == 3 && day == 3)) && lastTradeDay < day
     val merchantSlot get() = (day / 4) % 3
     val merchantMark get() = listOf(Mark.HOLD, Mark.RISE, Mark.BLOOM)[merchantSlot]
@@ -87,9 +103,9 @@ data class ForgeGame(
         val frenzyProtected = isFrenzy || charge >= 10
         return Lot(listOf(
             if (frenzyProtected || strikes == 0) 0 else hazard,
-            if (frenzyProtected) 0 else 10 + pressure,
+            if (frenzyProtected) 0 else (10 + pressure + if (hammerVariant % 3 == 2) 3 else 0) - if (hammerVariant / 3 == 2) 2 else 0,
             18 + tickets[0], 45 + count(Relic.RING) * 5 + tickets[1],
-            (7 + count(Relic.INK) * (if (frenzyProtected) 8 else 4)) * (if (ore == 2) 2 else 1) + tickets[2]
+            (7 + count(Relic.INK) * (if (frenzyProtected) 8 else 4)) * (if (ore == 2) 2 else 1) + tickets[2] + if (hammerVariant % 3 == 2) 3 else 0
         ))
     }
     fun count(relic: Relic) = relics[relic.ordinal]
@@ -98,14 +114,35 @@ data class ForgeGame(
         // Integer tickets keep the relative destruction weight exactly halved, even with a single ticket.
         return if (precise) Lot(base.weights.mapIndexed { i, w -> if (i == Mark.BREAK.ordinal) w else w * 2 }) else base
     }
-    fun projectedValue(mark: Mark, precise: Boolean): Long = when (mark) {
-        Mark.BREAK -> 0
-        Mark.DENT -> max(1L, (value * .75).roundToLong())
+    fun projectedValue(mark: Mark, precise: Boolean): BigInteger = when (mark) {
+        Mark.BREAK -> BigInteger.ZERO
+        Mark.DENT -> value.percent(75).max(BigInteger.ONE)
         Mark.HOLD -> value
         Mark.RISE, Mark.BLOOM -> {
-            val boost = if (precise) 1.25 else 1.0
-            val multiplier = if (mark == Mark.BLOOM) 3.5 else 1.5
-            (value * multiplier * 1.23.pow(bonus) * boost).coerceAtMost(LIMIT.toDouble()).roundToLong()
+            val charges = bonus.coerceIn(0,8)
+            val weight = if (mark == Mark.BLOOM) 350 else 150
+            var numerator = weight.toBigInteger() * 123.toBigInteger().pow(charges)
+            var divisor = 100.toBigInteger().pow(charges + 1)
+            if (precise) { numerator *= 125.toBigInteger(); divisor *= 100.toBigInteger() }
+            if (precise && hammerVariant % 3 == 1) { numerator *= 112.toBigInteger(); divisor *= 100.toBigInteger() }
+            if (hammerVariant / 3 == 1) { numerator *= 106.toBigInteger(); divisor *= 100.toBigInteger() }
+            // Beyond 8 and 64 daily quotas, growth slows without deleting accumulated value.
+            // Cross the first threshold on this strike before the premium is tempered.
+            var gain = (value * (numerator - divisor) + divisor.shiftRight(1)) / divisor
+            if (days == 24 && day > 6 && (isFrenzy || charge >= 10)) {
+                // Early gains on an under-valued sword stay intact; late contract frenzy
+                // gradually tempers the portion above one third of today's target.
+                val protectedGain = gain.min((quota / 3.toBigInteger() - value).max(BigInteger.ZERO))
+                val factor = 100 - (day - 6).coerceIn(0,18) * 2
+                gain = protectedGain + (gain - protectedGain).percent(factor)
+            }
+            val knee = quota * 8.toBigInteger()
+            val upper = knee * 8.toBigInteger()
+            val ordinary = gain.min((knee - value).max(BigInteger.ZERO))
+            val midGain = gain - ordinary
+            val usable = midGain.min((upper - (value + ordinary)).max(BigInteger.ZERO) * 4.toBigInteger())
+            val rare = midGain - usable
+            value + (ordinary + usable.percent(1,4) + rare.percent(1,16)).max(BigInteger.ONE)
         }
     }
     fun tick(ms: Int): ForgeGame {
@@ -143,37 +180,46 @@ data class ForgeGame(
         else enhanced.useBlade("献出${swordName}，获得${relic.title}。")
     }
     private fun newBlade(): ForgeGame {
-        val base = if (days == 3) 6L + day - 1 else max(6L, (quota / 7).coerceAtMost(4_000_000))
-        return copy(phase = Phase.MATERIAL, held = -1, ore = 0, value = base + count(Relic.RING) * 2, grade = 0, dents = 0, bonus = 0,
+        val base = when {
+            days == 3 -> (5 + day).toBigInteger()
+            day <= 24 -> (baselineQuota / 7.toBigInteger()).max(6.toBigInteger())
+            else -> {
+                val n = day - 24
+                (4_000_000.toBigInteger() * 5.toBigInteger().pow(n)) / (7.toBigInteger() * 4.toBigInteger().pow(n))
+            }
+        }
+        return copy(phase = Phase.MATERIAL, held = -1, ore = 0, value = base + (count(Relic.RING) * 2).toBigInteger(),
+            look = BladeLook(rng xor (day.toLong() shl 32) xor (blanks.toLong() shl 15)), grade = 0, dents = 0, bonus = 0,
             frenzyMs = 0, strikes = 0, charge = 0, bladePrecisionHits = 0)
     }
     fun grab(slot: Int) = if (phase == Phase.MATERIAL && held < 0 && slot in Ore.entries.indices)
         copy(held = slot, last = "已拿起${Ore.entries[slot].title}。移到铁砧松开，或选择「放上铁砧」。") else this
     fun drop() = if (phase == Phase.MATERIAL && held >= 0) copy(held = -1, last = "矿石已放回架上。") else this
     fun place() = if (phase == Phase.MATERIAL && held in Ore.entries.indices)
-        copy(phase = Phase.FORGE, ore = held, held = -1, spotLane = index(rng,5), value = if (held == 1) (value * 1.35).roundToLong() else value,
+        copy(phase = Phase.FORGE, ore = held, held = -1, spotLane = index(rng,5), value = if (held == 1) value.percent(135) else value,
             last = "${Ore.entries[held].title}已上砧。首锤无损毁风险。") else this
+    internal fun spendSword(message: String) = if (phase == Phase.FORGE) copy(best = maxOf(best, value)).useBlade(message) else this
     private fun useBlade(message: String): ForgeGame {
         val remaining = blanks - 1
         val spent = copy(blanks = remaining, last = message, frenzyMs = 0, charge = 0)
         return if (remaining <= 0) spent.copy(phase = Phase.DUSK)
             else spent.newBlade().newShelf()
     }
-    val offerValue: Long get() = (value * (1.0 + .18 * count(Relic.TOLL))).roundToLong().coerceAtMost(LIMIT)
+    val offerValue: BigInteger get() = value.percent(100 + 18 * count(Relic.TOLL))
     fun offer(): ForgeGame {
         if (phase != Phase.FORGE) return this
         val matched = commissionReady
         val premium = commissionBonusNow
         val payout = totalOfferValue
         val finished = copy(
-            tribute = tribute + payout, best = max(best, value),
-            lifetime = (lifetime + payout).coerceAtMost(LIMIT),
+            tribute = tribute + payout, best = maxOf(best, value),
+            lifetime = lifetime + payout,
             commissionPaidDay = if (matched) day else commissionPaidDay,
             commissionsCompleted = commissionsCompleted + if (matched) 1 else 0,
-            commissionEarnings = (commissionEarnings + premium).coerceAtMost(LIMIT)
+            commissionEarnings = commissionEarnings + premium
         )
-        val report = if (matched) "${commission.title}交付 · 贡盘 +${points(payout)}（含酬金 ${points(premium)}）。"
-                     else "贡盘收入 ${points(payout)}，${swordName}已封存。"
+        val report = if (matched) "${commission.title}交付 · 贡盘 +${compactPoints(payout)}（含酬金 ${compactPoints(premium)}）。"
+                     else "贡盘收入 ${compactPoints(payout)}，${swordName}已封存。"
         return finished.useBlade(report)
     }
     fun strike(precise: Boolean = false): ForgeGame {
@@ -201,7 +247,7 @@ data class ForgeGame(
                 val amount = if (mark == Mark.BLOOM) 3 else 1
                 val v = projectedValue(mark, precise)
                 next.copy(value = v, grade = (grade + amount + bonus).coerceAtMost(299), bonus = 0,
-                    best = max(best, v), last = "${msg}${mark.title} · ${points(value)} → ${points(v)}")
+                    best = maxOf(best, v), last = "${msg}${mark.title} · ${compactPoints(value)} → ${compactPoints(v)}")
             }
         }
     }
@@ -211,19 +257,19 @@ data class ForgeGame(
         if (phase != Phase.DUSK) return this
         val paid = tribute >= quota
         val wrath = anger + if (paid) 0 else 1
-        val report = if (paid) "第 ${day} 日贡额已清。" else "贡值不足，龙怒增加一格。"
+        val report = if (paid) "第 ${day} 日贡额已清，超额分成 +${compactPoints(surplusPayout)} 入账户。" else "贡值不足，龙怒增加一格。"
         if (wrath >= 3) return copy(anger = wrath, phase = Phase.LOST, last = "三次失约，巨龙收回了工坊。")
         if (day == days && !endless) return copy(phase = Phase.WON, anger = wrath, last = report)
-        return copy(day = day + 1, anger = wrath, blanks = 3, tribute = 0,
+        return copy(day = day + 1, grandfatheredQuota = null, anger = wrath, blanks = 3, tribute = BigInteger.ZERO,
             phase = Phase.FORGE, last = report).newBlade().newShelf()
     }
     fun keepForging() = if (phase in listOf(Phase.WON, Phase.FREED) && days == 24)
-        copy(endless = true, day = day + 1, blanks = 3, tribute = 0, phase = Phase.FORGE,
+        copy(endless = true, day = day + 1, grandfatheredQuota = null, blanks = 3, tribute = BigInteger.ZERO, phase = Phase.FORGE,
             last = "无尽契约生效，每日贡额增长 30%。").newBlade().newShelf() else this
     fun faceDragon(): ForgeGame {
         if (phase != Phase.WON || days != 24) return this
         val seed = advance()
-        val hp = if (best >= 4_000_000) 4 else 6
+        val hp = if (best >= 4_000_000.toBigInteger()) 4 else 6
         return copy(phase = Phase.DRAGON, dragonHp = hp, shields = 3, rng = seed, rune = index(seed,3),
             last = "巨龙现形。击中亮起的契印，破开龙契。")
     }
@@ -237,5 +283,3 @@ data class ForgeGame(
             last = if (dragonHp == 1) "最后一道契印碎裂。工坊重获自由。" else "龙印破裂，寻找下一枚符文。")
     }
 }
-
-fun points(n: Long): String = java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(n)

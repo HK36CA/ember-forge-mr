@@ -57,7 +57,12 @@ data class ForgeSceneState(
     val assistedSwing:Boolean=false,
     val forgedOre:Int=-1,
     val frenzyLeft:Int=0,
-    val frenzySpan:Int=4000
+    val frenzySpan:Int=4000,
+    val bladeLook:BladeLook?=null,
+    val displaySwords:List<BladeLook> = emptyList(),
+    val workshopSkins:Map<SkinSlot,Int> = emptyMap(),
+    val immersive:Boolean=false,
+    val displayFocus:Int=-1
 )
 
 internal class StageBinding {

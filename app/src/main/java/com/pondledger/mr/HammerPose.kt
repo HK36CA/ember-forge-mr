@@ -74,19 +74,33 @@ internal data class HammerPose(val position:Point,val rotation:HammerRotation){
     }
 }
 
+internal object ForgeCadence {
+    const val MIN_STRIKE_MS = 90L
+    const val ASSIST_RAISED_MS = 30L
+    const val ASSIST_CONTACT_MS = 52L
+    const val ASSIST_HOLD_MS = 65L
+    const val ASSIST_END_MS = 88L
+}
+
 /** The optional seated-assist echo has the same working face as the tool in the player's hand. */
 internal class RemoteHammer(val start:HammerPose,val contact:Point,val precision:Boolean,val source:Int,
                            val started:Long,val serial:Int,val targetT:Float){
     var delivered=false
-    private val raised=HammerPose.atFace(contact+Point(.017f,.15f,.025f),HammerRotation.pitch(-42f))
+    private val raised=HammerPose.atFace(contact+Point(.012f,.074f,.018f),HammerRotation.pitch(-46f))
     private val hit=HammerPose.atFace(contact,HammerRotation.pitch(-90f))
     fun pose(now:Long,rest:HammerPose):HammerPose {
         val dt=(now-started).coerceAtLeast(0L)
         return when {
-            dt<138 -> start.blend(raised,smooth(dt/138f))
-            dt<228 -> { val u=(dt-138)/90f;raised.blend(hit,u*u) }
-            dt<=248 -> hit
-            else -> hit.blend(rest,smooth(((dt-248)/165f).coerceIn(0f,1f)))
+            dt<ForgeCadence.ASSIST_RAISED_MS -> start.blend(raised,smooth(dt/ForgeCadence.ASSIST_RAISED_MS.toFloat()))
+            dt<ForgeCadence.ASSIST_CONTACT_MS -> {
+                val t=(dt-ForgeCadence.ASSIST_RAISED_MS).toFloat()/(ForgeCadence.ASSIST_CONTACT_MS-ForgeCadence.ASSIST_RAISED_MS)
+                raised.blend(hit,t*t)
+            }
+            dt<=ForgeCadence.ASSIST_HOLD_MS -> hit
+            else -> {
+                val t=(dt-ForgeCadence.ASSIST_HOLD_MS).toFloat()/(ForgeCadence.ASSIST_END_MS-ForgeCadence.ASSIST_HOLD_MS)
+                hit.blend(rest,smooth(t.coerceIn(0f,1f)))
+            }
         }
     }
     private fun smooth(t:Float)=t*t*(3-2*t)
