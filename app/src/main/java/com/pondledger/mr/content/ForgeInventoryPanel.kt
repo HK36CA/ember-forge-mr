@@ -84,50 +84,103 @@ private fun Header(title: String, status: String, back: () -> Unit) {
 internal fun ShopPanel(s: ForgeSession) {
     var slot by remember { mutableStateOf(SkinSlot.HAMMER) }
     val account = s.account
-    val available = remember(slot) { ForgeSkin.catalog.filter { it.slot == slot } }
+    val catalog = remember(slot) { ForgeSkin.catalog.filter { it.slot == slot } }
     val equipped = account.equippedSkin(slot)
-    var shownId by remember(slot) { mutableStateOf(equipped.id) }
-    val shown = available.firstOrNull { it.id == shownId } ?: equipped
+    val hammer = slot == SkinSlot.HAMMER
+    var shownId by remember(slot) {
+        val unsold = if (hammer) catalog.filterNot { it.id in account.ownedSkins } else emptyList()
+        val initial = unsold.filter { it.price <= account.coins }.minByOrNull { it.price }
+            ?: unsold.minByOrNull { it.price } ?: equipped
+        mutableStateOf(initial.id)
+    }
+    val shown = catalog.firstOrNull { it.id == shownId } ?: equipped
+    val material = if (hammer) shown.variant / 3 else 0
+    val choices = if (hammer) catalog.filter { it.variant / 3 == material } else catalog
     val wearing = equipped.id == shown.id
-    val owned = wearing || shown.id in account.ownedSkins || shown.variant == 0
+    val owned = shown.id in account.ownedSkins
     val affordable = account.coins >= shown.price
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 17.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Header("工坊商店", "余额  ${compactPoints(account.coins)} 金币", s::back)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            SkinSlot.entries.forEach { type -> Key(type.label, Modifier.weight(1f), current = slot == type) { slot = type } }
-        }
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(25.dp)) {
-            key(slot) {
-                Column(Modifier.weight(.43f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    available.forEach { skin ->
-                        val state = when {
-                            skin.id == equipped.id -> "已装备"
-                            skin.variant == 0 || skin.id in account.ownedSkins -> "已购"
-                            else -> "${compactPoints(skin.price)} 金币"
+
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp)) {
+        val narrow = maxWidth < 585.dp
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Caption(if (hammer) "锤子皮肤商店" else "家具外观商店", emphasis = true, maxLines = 1)
+                    Caption("余额  ${compactPoints(account.coins)} 金币", muted = true, maxLines = 1)
+                }
+                Key(if (hammer) "看家具外观" else "看锤子皮肤") {
+                    slot = if (hammer) SkinSlot.BENCH else SkinSlot.HAMMER
+                }
+                Key("返回", click = s::back)
+            }
+
+            if (hammer) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    catalog.distinctBy { it.variant / 3 }.forEach { finish ->
+                        val band = finish.variant / 3
+                        Key(finish.title.substringBefore("·"), Modifier.weight(1f), band == material) {
+                            shownId = catalog.first { it.variant == band * 3 + shown.variant % 3 }.id
                         }
-                        Key("${skin.title}  ·  $state", Modifier.fillMaxWidth(), skin.id == shown.id) { shownId = skin.id }
+                    }
+                }
+            } else {
+                SkinSlot.entries.drop(1).chunked(if (narrow) 3 else 6).forEach { types ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        types.forEach { type -> Key(type.label, Modifier.weight(1f), current = slot == type) { slot = type } }
                     }
                 }
             }
-            Column(Modifier.weight(.57f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                EquipmentPreview(slot, shown.appearance, shown.variant, Modifier.fillMaxWidth().height(84.dp))
+
+            val catalogue: @Composable () -> Unit = {
+                choices.forEach { skin ->
+                    val state = when {
+                        skin.id == equipped.id -> "已装备"
+                        skin.id in account.ownedSkins -> "已购"
+                        else -> "${points(skin.price)} 金币"
+                    }
+                    val name = if (hammer) skin.title.substringAfter("·") else skin.title.substringBefore("·")
+                    Key("$name  ·  $state", Modifier.fillMaxWidth(), skin.id == shown.id) { shownId = skin.id }
+                }
+            }
+            val preview: @Composable () -> Unit = {
+                EquipmentPreview(slot, shown.appearance, shown.variant, Modifier.fillMaxWidth().height(if (narrow) 58.dp else 74.dp))
                 Caption(shown.title, emphasis = true)
-                Caption(shown.detail)
-                if (!owned) Caption("售价 ${points(shown.price)} 金币", muted = true)
+                Caption(if (hammer) "锻造加成  ${shown.detail}" else shown.detail)
             }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f)) {
-                Caption(when {
-                    wearing -> "当前${slot.label}使用「${shown.title}」。"
-                    owned -> "已拥有，可随时更换。"
-                    affordable -> "购买后永久保留，可在这里装备。"
-                    else -> "还差 ${compactPoints(shown.price - account.coins)} 金币。售剑或每日超额进贡可赚取金币。"
-                }, muted = true)
+            if (narrow) {
+                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    catalogue()
+                    preview()
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                    Column(Modifier.weight(.46f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)) { catalogue() }
+                    Column(Modifier.weight(.54f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)) { preview() }
+                }
             }
-            Key(when { wearing -> "已装备"; owned -> "装备"; else -> "购买" },
-                current = !wearing && (owned || affordable), enabled = !wearing && (owned || affordable)) {
-                if (owned) s.equipSkin(shown.id) else s.buySkin(shown.id)
+
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Box(Modifier.weight(1f)) {
+                    Caption(when {
+                        wearing -> "正在使用「${shown.title}」"
+                        owned -> "已购买，随时可装备。"
+                        affordable -> "售价 ${points(shown.price)} 金币"
+                        else -> "还差 ${compactPoints(shown.price - account.coins)} 金币 · 售剑或日结超贡可得。"
+                    }, muted = true)
+                }
+                if (!owned && affordable) Key("仅购买") { s.buySkin(shown.id) }
+                Key(when {
+                    wearing -> "已装备"
+                    owned -> if (hammer) "装备这把锤" else "装备外观"
+                    else -> "购买并装备"
+                }, current = !wearing && (owned || affordable), enabled = !wearing && (owned || affordable)) {
+                    if (owned) s.equipSkin(shown.id) else s.buyAndEquipSkin(shown.id)
+                }
             }
         }
     }

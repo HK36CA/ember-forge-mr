@@ -54,7 +54,9 @@ internal object WorkshopFile {
 internal class WorkshopWorkspace(private val prefs: SharedPreferences) {
     var saved by mutableStateOf(WorkshopFile.decode(prefs.getString("furniture_v1", null)) ?: WorkshopLayout()); private set
     var draft by mutableStateOf(saved); private set
-    var editing by mutableStateOf(false); private set
+    private var editorOpen by mutableStateOf(false)
+    var browsingShop by mutableStateOf(false); private set
+    val editing get() = editorOpen && !browsingShop
     var selected by mutableStateOf(FurnitureId.BENCH); private set
     var held by mutableStateOf<FurnitureId?>(null); private set
     var coarse by mutableStateOf(false); private set
@@ -72,11 +74,16 @@ internal class WorkshopWorkspace(private val prefs: SharedPreferences) {
     private val history = mutableStateListOf<WorkshopLayout>()
     private var dragStart: WorkshopLayout? = null
     val canUndo get() = held == null && history.isNotEmpty()
-    val layout get() = if (editing) draft else saved
+    val layout get() = if (editorOpen) draft else saved
+    fun browseShop(): Boolean {
+        if (!editing || held != null || scanPending || pinPending) return false
+        browsingShop = true
+        return true
+    }
     fun begin() {
-        if (editing) { paletteTicket++; return }
+        if (editorOpen) { browsingShop = false; paletteTicket++; return }
         draft = saved; history.clear(); held = null; dragStart = null
-        hint = "抓住发光把手移动，转腕可调整朝向。"; editing = true; revision++; paletteTicket++
+        hint = "抓住发光把手移动，转腕可调整朝向。"; editorOpen = true; revision++; paletteTicket++
     }
     fun select(id: FurnitureId) {
         if (held != null || selected == id) return
@@ -141,7 +148,7 @@ internal class WorkshopWorkspace(private val prefs: SharedPreferences) {
     }
     fun cancel() { draft = saved; closeEditor() }
     private fun closeEditor() {
-        editing = false; cancelScan(); history.clear(); held = null; dragStart = null; revision++
+        editorOpen = false; browsingShop = false; cancelScan(); history.clear(); held = null; dragStart = null; revision++
     }
     fun bring() { if (held == null) { cancelScan(); bringTicket++ } }
     fun scan() {

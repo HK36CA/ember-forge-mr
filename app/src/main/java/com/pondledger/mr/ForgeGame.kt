@@ -6,6 +6,16 @@ import kotlin.math.roundToLong
 import kotlin.random.Random
 
 enum class Phase { GIFT, MATERIAL, FORGE, RELICS, DUSK, WON, LOST, DRAGON, FREED }
+enum class BladeStage(val title: String, val dye: Float) {
+    BLANK("待锻剑胚", 0f), SHAPED("初成剑形", 0f), EDGED("刃线显现", .05f),
+    FULLER("压出剑槽", .16f), PATTERNED("纹饰显现", .36f),
+    FITTED("装上剑柄", .65f), FINISHED("精饰完成", 1f);
+
+    companion object {
+        fun fromStrikes(strikes: Int): BladeStage = entries[strikes.coerceIn(0, entries.lastIndex)]
+    }
+}
+
 enum class Ore(val title: String, val detail: String) {
     IRON("磁铁矿", "组织致密，损毁权重减半。"),
     SILVER("星银矿", "起始贡值增加 35%。"),
@@ -83,7 +93,9 @@ data class ForgeGame(
         return baselineQuota.percent(324 + 6 * step * step,324)
     }
     val surplusPayout: BigInteger get() = (tribute - quota).max(BigInteger.ZERO) * 7.toBigInteger() / BigInteger.TEN
-    val swordName get() = listOf("灰铁", "赤铜", "流银", "星辉", "龙纹")[(grade / 3).coerceIn(0, 4)] + look.formName
+    val bladeStage get() = BladeStage.fromStrikes(strikes)
+    val swordName get() = if (bladeStage == BladeStage.BLANK) "剑胚"
+        else listOf("灰铁", "赤铜", "流银", "星辉", "龙纹")[(grade / 3).coerceIn(0, 4)] + look.formName
     val isFrenzy get() = frenzyMs > 0
     val frenzyDurationMs get() = 4_000 + 1_000 * count(Relic.GLASS)
     val spotT get() = spotLane.coerceIn(0, 4) / 4f
@@ -197,7 +209,7 @@ data class ForgeGame(
     fun drop() = if (phase == Phase.MATERIAL && held >= 0) copy(held = -1, last = "矿石已放回架上。") else this
     fun place() = if (phase == Phase.MATERIAL && held in Ore.entries.indices)
         copy(phase = Phase.FORGE, ore = held, held = -1, spotLane = index(rng,5), value = if (held == 1) value.percent(135) else value,
-            last = "${Ore.entries[held].title}已上砧。首锤无损毁风险。") else this
+            last = "${Ore.entries[held].title}已上砧。敲中剑胚即可打出剑形，首锤无损毁风险。") else this
     internal fun spendSword(message: String) = if (phase == Phase.FORGE) copy(best = maxOf(best, value)).useBlade(message) else this
     private fun useBlade(message: String): ForgeGame {
         val remaining = blanks - 1
@@ -236,7 +248,12 @@ data class ForgeGame(
             precisionHits = precisionHits + if (precise) 1 else 0,
             bladePrecisionHits = bladePrecisionHits + if (precise) 1 else 0,
             charge = if (hot.isFrenzy) 0 else (charge + 1 + extra + if (precise) 1 else 0).coerceAtMost(10))
-        val msg = (if (ignite) "狂热入神开启！" else "") + (if (precise) "精准 · " else "")
+        val forging = when {
+            next.bladeStage == bladeStage -> ""
+            next.bladeStage == BladeStage.SHAPED -> "锻出${look.formName} · "
+            else -> "${next.bladeStage.title} · "
+        }
+        val msg = (if (ignite) "狂热入神开启！" else "") + forging + (if (precise) "精准 · " else "")
         return when (mark) {
             Mark.BREAK -> next.useBlade("${msg}损毁！${swordName}化为碎屑。")
             Mark.DENT -> next.copy(grade = max(0, grade - 1), value = projectedValue(mark, precise),

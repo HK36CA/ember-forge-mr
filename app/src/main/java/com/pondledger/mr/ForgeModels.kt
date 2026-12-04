@@ -83,16 +83,10 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
     private val eyeSegments=mutableListOf<Entity>()
     private var eyeProgress=-1
     private var ringUnavailable=false
-    private lateinit var bladeFace:Entity
     private var bladeSteel:PhysicallyBasedMaterial?=null
-    private var originalSteel:PhysicallyBasedMaterial?=null
-    private lateinit var originalBlade:Entity
-    private lateinit var originalFace:Entity
     private lateinit var forgedStyle:SwordSlot
-    private var bladeAppearance:ForgeAppearance?=null
-    private var bladeSeed:BladeLook?=null
     private val dyeMaterials=mutableListOf<PhysicallyBasedMaterial>()
-    private val swordFittings=mutableMapOf<Pair<Int,Int>,List<Pair<Int,MeshResource>>>()
+    private val swordFittings=mutableMapOf<Triple<Int,Int,BladeStage>,List<Pair<Int,MeshResource>>>()
     private val rackSlots=mutableListOf<SwordSlot>()
     private val rackTags=mutableListOf<Entity>()
     private lateinit var roomFloor:Entity
@@ -109,6 +103,7 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
     private val stationFinish=mutableMapOf<Pair<ForgeFinish,Int>,PhysicallyBasedMaterial>()
     private class SwordSlot(val host:Entity){
         var look:BladeLook?=null
+        var stage=BladeStage.BLANK
         var model:Entity?=null
         var face:Entity?=null
         val dyes=mutableMapOf<Int,PhysicallyBasedMaterial>()
@@ -229,34 +224,8 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
         val base=BladeSpot.base
         blade=group(station,"SwordBlank",base.x,base.y,base.z)
         blade.angle(0f,BladeSpot.YAW_DEGREES,0f)
-        originalBlade=group(blade,"OriginalSword",0f,0f,0f)
+        blade.enabled=false
         forgedStyle=SwordSlot(group(blade,"CommissionedSword",0f,0f,0f))
-        // Two bevels converge at a raised spine. The whole silhouette remains readable from above.
-        val profile=BladeSpot.profile
-        val tip=profile.minOf{it.x}
-        val length=profile.maxOf{it.x}-tip
-        val bladeUvs=profile.map{(it.x-tip)/length to .5f-it.z/length}
-        val swordMesh=shape("TemperedBlade",profile,BladeSpot.meshIndices,bladeUvs)
-        bladeFace=node(originalBlade,"TemperedBlade",swordMesh,ember,true)
-        originalFace=bladeFace
-        var acquired:PhysicallyBasedMaterial?=null
-        try {
-            val steel=PhysicallyBasedMaterial.create()
-            acquired=steel
-            steel.setBaseColor(Color4(.90f,.91f,.92f,1f))
-            steel.setMetallic(ForgeFinish.STEEL.metallic)
-            steel.setRoughness(ForgeFinish.STEEL.roughness)
-            steel.toGlobal()
-            surfaceLibrary.bindAlbedo(ForgeFinish.STEEL,steel)
-            bladeFace.components[ModelComponent::class.java]!!.materials[0]=steel
-            bladeSteel=steel
-            originalSteel=steel
-            acquired=null
-        }catch(e:Exception){Log.w("EmberForge","Using plain blade finish",e)}
-        finally{acquired?.let{runCatching{if(it.valid)it.close()}}}
-        val fittings=group(originalBlade,"SwordFittings",0f,0f,0f).apply{resize(BladeSpot.scale.x,BladeSpot.scale.y,BladeSpot.scale.z)}
-        meshFurniture(fittings,"SwordHilt",ForgeAnvilGeometry.fittings(),finishes=ForgeAnvilGeometry.finishes)
-        box(fittings,"BladeRune",-.006f,.0069f,0f,.038f,.001f,.002f,0xFFEA99,true)
     }
     private fun tribute(station:Entity) {
         val counter=owners.getValue(FurnitureId.TRIBUTE)
@@ -615,7 +584,7 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
                 // until a live hand pose is available; never assign it a guessed world position.
                 else if(lastHeldWorld==null) e.move(p.x,p.y+.052f,p.z)
             }
-            blade.enabled=!state.materialMode
+
             oreFrame.enabled=state.materialMode && held<0 && state.selected in ores.indices
             trayOreTargets.getOrNull(state.selected)?.let{oreFrame.move(it.x,it.y,it.z)}
             rings.forEachIndexed{i,e->e.enabled=!state.materialMode && i==state.selected}
@@ -637,27 +606,26 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
             val steel=bladeSteel
             if(steel!=null){
                 val hot=glowing*.25f
-                val dye=bladeAppearance?.body
-                val tint=if(hueStep>=0).94f else if(dye!=null).024f+.14f*hot else .15f+.55f*hot
-                val emission=if(hueStep>=0).54f else if(dye!=null).018f+.12f*hot*hot else .009f+.16f*hot*hot
+                val stage=forgedStyle.stage
+                val dye=forgedStyle.look!!.appearance.body
+                val tint=when {stage==BladeStage.BLANK->0f;hueStep>=0->.94f;else->.024f+.14f*hot}
+                val emission=when {stage==BladeStage.BLANK->0f;hueStep>=0->.54f;else->.018f+.12f*hot*hot}
                 val r=linearChannel(hue,16)
                 val g=linearChannel(hue,8)
                 val b=linearChannel(hue,0)
                 fun base(channel:Float,shift:Int):Float{
-                    val metal=dye?.let{.012f+.985f*linearChannel(it,shift)} ?: 1f
+                    val neutral=linearChannel(if(stage<=BladeStage.SHAPED)0x98A0A4 else 0xBBC3C8,shift)
+                    val metal=neutral*(1f-stage.dye)+(.012f+.985f*linearChannel(dye,shift))*stage.dye
                     return metal*(1f-tint)+channel*tint
                 }
                 fun light(channel:Float,shift:Int)=channel*emission+
-                    if(dye!=null && hueStep<0)linearChannel(dye,shift)*(.13f+.065f*hot) else 0f
+                    if(hueStep<0)linearChannel(dye,shift)*(.13f+.065f*hot)*stage.dye else 0f
                 steel.setBaseColor(Color4(base(r,16),base(g,8),base(b,0),1f))
                 steel.setEmissiveColor(Color4(light(r,16),light(g,8),light(b,0),1f))
                 if(heatChanged){
-                    steel.setMetallic(.80f-.20f*hot)
-                    steel.setRoughness(.32f+.10f*hot)
+                    steel.setMetallic((if(stage<=BladeStage.SHAPED).54f else .80f)-.15f*hot)
+                    steel.setRoughness(if(stage<=BladeStage.SHAPED).78f else .32f+.10f*hot)
                 }
-            }else{
-                val model=bladeFace.components[ModelComponent::class.java]
-                if(model!=null && model.materials.size>0)model.materials[0]=material(hue,true)
             }
         }
         if(lastSerial!=state.strikeSerial){
@@ -693,13 +661,18 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
             }
             smithy?.enabled=lastImmersive
         }
-        if(bladeSeed!=state.bladeLook){
-            bladeSeed=state.bladeLook
-            bladeAppearance=bladeSeed?.appearance
-            displaySword(forgedStyle,bladeSeed)
-            originalBlade.enabled=bladeSeed==null
-            bladeFace=forgedStyle.face ?: originalFace
-            bladeSteel=if(bladeSeed==null)originalSteel else forgedStyle.dyes[faceRole(bladeAppearance!!.shape)]
+        val work=state.bladeLook.takeIf{state.hasWorkpiece && !state.materialMode}
+        val step=state.bladeStage
+        if(forgedStyle.look!=work || (work!=null && forgedStyle.stage!=step)){
+            if(forgedStyle.look!=work || step<forgedStyle.stage){
+                // Replacing a blank or restoring an earlier save cannot inherit the previous tool animation.
+                bladeLift=0f;settled=true;lastSerial=state.strikeSerial
+                blade.move(BladeSpot.base.x,BladeSpot.base.y,BladeSpot.base.z)
+                sparks.forEach{it.enabled=false}
+            }
+            displaySword(forgedStyle,work,step)
+            blade.enabled=work!=null
+            bladeSteel=work?.let{forgedStyle.dyes[faceRole(it.appearance.shape,step)]}
             glowing=-1
         }
         if(displayRack!=null && (lastDisplay!=state.displaySwords || lastDisplayFocus!=state.displayFocus)){
@@ -741,7 +714,11 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
         displayRack=host
     }
 
-    private fun faceRole(shape:Int)=if(shape==2 || shape==3)1 else 0
+    private fun faceRole(shape:Int,stage:BladeStage)=when{
+        stage<=BladeStage.SHAPED->2
+        stage>=BladeStage.PATTERNED && (shape==2 || shape==3)->1
+        else->0
+    }
     private fun dyeMaterial(finish:ForgeFinish?):PhysicallyBasedMaterial{
         val p=PhysicallyBasedMaterial.create()
         try{
@@ -761,41 +738,50 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
     private fun assign(node:Entity,p:PhysicallyBasedMaterial){
         node.components[ModelComponent::class.java]?.materials?.let{if(it.size>0)it[0]=p}
     }
-    private fun displaySword(slot:SwordSlot,look:BladeLook?){
+    private fun displaySword(slot:SwordSlot,look:BladeLook?,stage:BladeStage=BladeStage.FINISHED){
         val previous=slot.look
-        if(previous==look)return
+        val priorStage=slot.stage
+        if(previous==look && priorStage==stage)return
         slot.look=look
+        slot.stage=stage
         if(look==null){slot.host.enabled=false;slot.face=null;return}
         val a=look.appearance
         val type=a.shape
-        val faceKey=faceRole(type)
-        val face=slot.dyes.getOrPut(faceKey){dyeMaterial(if(faceKey==1)ForgeFinish.WOOTZ else ForgeFinish.STEEL)}
-        dye(face,a.body,.23f,.012f)
-        fun layer(role:Int,color:Int,finish:ForgeFinish?,glow:Float=0f){
+        val faceKey=faceRole(type,stage)
+        val face=slot.dyes.getOrPut(faceKey){dyeMaterial(when(faceKey){
+            2->ForgeFinish.IRON;1->ForgeFinish.WOOTZ;else->ForgeFinish.STEEL})}
+        dye(face,if(stage==BladeStage.FINISHED)a.body else 0x9BA3A8,if(stage==BladeStage.FINISHED).23f else .012f,.012f)
+        fun roleMaterial(role:Int):PhysicallyBasedMaterial{
+            val finish=when(role){HIDE->ForgeFinish.LEATHER;IRON_TANG->ForgeFinish.IRON;else->null}
             val p=slot.dyes.getOrPut(role){dyeMaterial(finish)}
-            dye(p,color,glow,if(finish==ForgeFinish.LEATHER).018f else .006f)
+            val color=when(role){HIDE->a.secondary;TRIM->a.trim;INK,GEM,ENGRAVING->a.glow;else->role}
+            val strength=when(role){GEM->.72f;ENGRAVING,INK->.46f*stage.dye;TRIM->.12f;else->.045f}
+            dye(p,color,strength,if(finish==ForgeFinish.LEATHER).018f else .006f)
+            return p
         }
-        layer(HIDE,a.secondary,ForgeFinish.LEATHER,.10f)
-        layer(TRIM,a.trim,null,.12f)
-        layer(INK,a.glow,null,.46f)
-        layer(GEM,a.glow,null,.72f)
         val before=previous?.appearance
-        if(slot.model==null || slot.face==null || before?.shape!=type || before.motif!=a.motif){
+        if(slot.model==null || slot.face==null || priorStage!=stage || before?.shape!=type || before.motif!=a.motif){
             slot.model?.takeIf{it.valid}?.destroy()
-            val host=group(slot.host,"SwordShape${type}_${a.motif}",0f,0f,0f)
+            val host=group(slot.host,"Workpiece_${stage.name}",0f,0f,0f)
             slot.model=host
-            val form=GallerySword.shapes[type]
-            val mesh=shape("GalleryBlade$type",form.vertices,form.indices,form.uvs)
+            val surfaceId=GallerySword.surfaceId(stage,type)
+            val form=GallerySword.surfaces[surfaceId]
+            val mesh=shape("GalleryBlade$surfaceId",form.vertices,form.indices,form.uvs)
             slot.face=node(host,"BevelledBlade",mesh,steel).also{assign(it,face)}
-            val fittings=swordFittings.getOrPut(type to a.motif){
-                form.fittings(type,a.motif).surfaces.map{(role,skin)->
-                    val key="SwordFitting${type}_${a.motif}_$role"
+            val fittings=swordFittings.getOrPut(Triple(type,if(stage>=BladeStage.PATTERNED)a.motif else 0,stage)){
+                form.fittings(type,a.motif,stage).surfaces.map{(role,skin)->
+                    val pattern=if(role==ENGRAVING)a.motif else 0
+                    val detailed=if(role==TRIM || role==GEM || role==INK)stage.ordinal else 0
+                    val key="SwordFitting${type}_${pattern}_${detailed}_$role"
                     role to shape(key,skin.points,skin.triangles,skin.uvs)
                 }
             }
             for((role,piece) in fittings){
-                assign(node(host,"SwordFitting$role",piece,role),slot.dyes.getValue(role))
+                assign(node(host,"SwordFitting$role",piece,role),roleMaterial(role))
             }
+        }else{
+            // Same stock profile, different saved item: update the existing material slots in place.
+            slot.dyes.keys.filter{it>2}.forEach{roleMaterial(it)}
         }
         slot.host.enabled=true
     }
@@ -964,7 +950,7 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
         closed=true
         runCatching{hammer?.close()};runCatching{hammerEcho?.close()}
         runCatching{if(root.valid)root.destroy()}
-        originalSteel?.let{runCatching{if(it.valid)it.close()}}
+
         for(m in dyeMaterials)runCatching{if(m.valid)m.close()}
         dyeMaterials.clear()
         bladeSteel=null

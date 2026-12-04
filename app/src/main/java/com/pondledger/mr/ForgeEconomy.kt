@@ -154,9 +154,9 @@ internal data class ForgeLedger(val game: ForgeGame, val account: ForgeAccount) 
             account.copy(coins = account.coins + game.value, record = maxOf(account.record, game.value)))
     }
     fun collect(): ForgeLedger {
-        if (game.phase != Phase.FORGE) return this
+        if (game.phase != Phase.FORGE || game.bladeStage == BladeStage.BLANK) return this
         val sword = CollectedSword(java.util.UUID.randomUUID().toString(), game.swordName, game.grade, game.value, game.ore, game.look)
-        return ForgeLedger(game.spendSword("${sword.name}收入藏剑架。"),account.copy(
+        return ForgeLedger(game.spendSword("${sword.name}收入藏剑架，已按完整装饰陈列。"),account.copy(
             collection = listOf(sword) + account.collection, displaySwordId = sword.id, record = maxOf(account.record, game.value)))
     }
     fun bell(): ForgeLedger {

@@ -150,7 +150,10 @@ internal fun WorkshopEditorPanel(s: ForgeSession) {
                     w.selected in w.draft.tableMounted -> "桌放"
                     else -> "独立支架"
                 }
-                WorkshopText("${w.selected.displayName} · $mounting", 17, ForgeSwatch.WorkshopSecondary.color, bold = true, maxLines = 1)
+                Box(Modifier.weight(1f)) {
+                    WorkshopText("${w.selected.displayName} · $mounting", 17, ForgeSwatch.WorkshopSecondary.color, bold = true, maxLines = 1)
+                }
+                WorkshopButton("锤子皮肤商店", enabled = available && !w.pinPending, onClick = s::openHammerShop)
             }
 
             Column(

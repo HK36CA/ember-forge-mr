@@ -397,7 +397,7 @@ internal class ForgePicking {
         val activePose=poses[source]
         if(forging && activePose!=null){
             val sampleTime=pointers.firstOrNull{it.id==source}?.hammerSampleAt ?: now
-            val impact=stroke.update(activePose,sampleTime,spot,state.bladeLook?.appearance?.shape ?: -1)
+            val impact=stroke.update(activePose,sampleTime,spot,state.contactShape)
             if(impact!=null && now-lastImpact>=ForgeCadence.MIN_STRIKE_MS){
                 lastImpact=now
                 lastImpactPoint=impact.point
@@ -483,8 +483,7 @@ internal class ForgePicking {
         val hit=if(spot!=null && precise)spot.center
             else if(spot!=null) {
                 // An ordinary remote hit visibly lands elsewhere on the blade.
-                val other=BladeSpot.from(s.copy(spotT=if(s.spotT<.5f)1f else 0f))!!
-                other.center.copy(y=spot.center.y)
+                BladeSpot.from(s.copy(spotT=if(s.spotT<.5f)1f else 0f),spot.lift)!!.center
             }else anvilTarget
         val start=HammerPose.atFace(hit+Point(.019f,.075f,.042f),HammerRotation.pitch(-50f))
         remote=RemoteHammer(start,hit,precise,source,now,s.strikeSerial,s.spotT)

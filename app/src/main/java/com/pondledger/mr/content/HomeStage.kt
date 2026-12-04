@@ -75,7 +75,9 @@ fun HomeStage() {
             panelStrikeSerial = session.panelStrikeSerial, panelPrecise = session.panelPrecise,
             assistedSwing = session.assistedSwing, forgedOre = g?.ore ?: -1,
             frenzyLeft = g?.frenzyMs ?: 0, frenzySpan = g?.frenzyDurationMs ?: 4000,
-            bladeLook = g?.look, displaySwords = exhibited, displayFocus = shelf.focus,
+            bladeLook = g?.look, bladeStrikes = g?.strikes ?: 0,
+            hasWorkpiece = g?.phase == Phase.FORGE || g?.phase == Phase.RELICS,
+            displaySwords = exhibited, displayFocus = shelf.focus,
             workshopSkins = mountedSkins, immersive = session.immersive
         ),
         workshop = session.workshop,
@@ -117,10 +119,11 @@ private fun ForgePanel(s: ForgeSession, shelf: SwordShelf) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("余烬工坊", color = ForgeSwatch.MenuCream.color, style = PicoTheme.typography.displayMedium.copy(
                         fontSize = 47.sp, lineHeight = 57.sp, fontWeight = FontWeight.Bold))
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         CopyLine("金币  ${compactPoints(s.account.coins)}", accent = true)
                         if (s.record.signum() > 0) CopyLine("最高剑值  ${compactPoints(s.record)}")
                     }
+                    Action("锤子皮肤商店", true, s::openHammerShop)
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CopyLine("契约存档")
@@ -135,7 +138,6 @@ private fun ForgePanel(s: ForgeSession, shelf: SwordShelf) {
                         Action("二十四日长约") { s.start(24) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Action("工坊商店") { s.details(Page.SHOP) }
                         Action("藏剑架") { s.details(Page.COLLECTION) }
                         Action("遗物传承 · ${s.account.selectedRelics.sum()}/5") { s.details(Page.INHERIT) }
                     }
@@ -187,11 +189,12 @@ private fun ForgePanel(s: ForgeSession, shelf: SwordShelf) {
                         CopyLine("操作指南", true)
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             CopyLine("取料　手柄或裸手可以指向矿石。开启眼动后，看稳一块矿石，等青色注视环合拢，再握住手柄握键或用拇指与食指捏合，移至铁砧松开。")
-                            CopyLine("落锤　上砧后，短柄锤会出现在手里。把锤头抬起约十厘米，让银色锤面朝下敲到剑身。敲中光环，或看稳光环再敲中剑身，可得精准加成。")
+                            CopyLine("落锤　上砧时是一块未成形的剑胚。把手中短锤抬起约十厘米，用银色锤面敲下。第一锤打出剑型，继续锻打会逐步显出刃面、纹饰和装具。")
+                            CopyLine("精准　锤面直接敲中光环，或看稳光环后敲中剑身，都能获得精准加成。")
                             CopyLine("换手　用另一只手握住握键或持续捏合约半秒，锤柄会交到那只手。")
                             CopyLine("坐姿远距　可在设备页打开「辅助落锤」，再指向铁砧扣扳机或捏合，让辅助锤落下。")
                             CopyLine("营业　每把剑有四个去向。进贡计入当日目标；整把卖出按当前剑值得金币；换遗物能为契约添一项能力；收藏会把当前名字、剑饰和剑值永久留在剑架。")
-                            CopyLine("金币　整剑卖出可得相当于全部剑值的金币。当日敲贡钟时，超出贡额的部分按 70% 兑换金币，零头舍去。金币可用来购买锻锤、家具和剑架外观。")
+                            CopyLine("金币　整剑卖出可得相当于全部剑值的金币。当日敲贡钟时，超出贡额的部分按 70% 兑换金币，零头舍去。点首页或账板的锤子商店，选择材质和锤型，再点「购买并装备」。")
                             CopyLine("传承　主菜单或暂停页可挑选最多五层已获得的遗物，下份契约开炉时带入。")
                             CopyLine("狂热　满十格后下一锤开启保护。保护期间剑不会损伤或碎裂。每日委托可以和进贡一起完成。", accent = true)
                             CopyLine("高价剑　升值跨过当日贡额的 8 倍后，超出部分按四分之一计；跨过 64 倍后按十六分之一计。已经积累的剑值保留。")
@@ -227,7 +230,7 @@ private fun ForgePanel(s: ForgeSession, shelf: SwordShelf) {
                             Action("设备与定位") { s.details(Page.DEVICES) }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Action("工坊商店") { s.details(Page.SHOP) }
+                            Action("锤子皮肤商店", true, s::openHammerShop)
                             Action("藏剑架") { s.details(Page.COLLECTION) }
                             Action("遗物传承") { s.details(Page.INHERIT) }
                         }

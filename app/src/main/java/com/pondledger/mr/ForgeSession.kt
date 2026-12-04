@@ -121,6 +121,7 @@ class ForgeSession(private val context: Context) : AutoCloseable {
     }
     fun recenter() { recenterSerial++; hardwareHint = "本次将整间工坊移到面前，家具之间的摆法会保留。" }
     fun editWorkshop() {
+        if (page == Page.SHOP && workshop.browsingShop) { back(); return }
         if (page != Page.WORKSHOP) {
             if (page == Page.TABLE) pause()
             layoutReturn = page
@@ -140,7 +141,18 @@ class ForgeSession(private val context: Context) : AutoCloseable {
         backPage = page
         page = target
     }
-    fun back() { page = backPage }
+    fun openHammerShop() {
+        if (page == Page.SHOP) return
+        if (page == Page.WORKSHOP) {
+            if (workshop.browseShop()) page = Page.SHOP
+        } else details(Page.SHOP)
+    }
+    fun back() {
+        if (page == Page.SHOP && workshop.browsingShop) {
+            workshop.begin()
+            page = Page.WORKSHOP
+        } else page = backPage
+    }
     private fun persistCurrent() {
         val current = game ?: return
         slots = slots.toMutableList().also { it[activeSlot] = current }
@@ -275,6 +287,7 @@ class ForgeSession(private val context: Context) : AutoCloseable {
     fun changeInheritance(relic: Relic, delta: Int) = updateAccount(account.changeInheritance(relic,delta))
     fun buySkin(id: String) = updateAccount(account.buy(id))
     fun equipSkin(id: String) = updateAccount(account.equip(id))
+    fun buyAndEquipSkin(id: String) = updateAccount(account.buy(id).equip(id))
     fun displaySword(id: String?) {
         if (id == null || account.collection.any { it.id == id }) updateAccount(account.copy(displaySwordId = id))
     }

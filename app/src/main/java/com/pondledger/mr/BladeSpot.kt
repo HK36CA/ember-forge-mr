@@ -36,7 +36,7 @@ internal data class BladeSpot(val center:Point,val lift:Float=0f,val shape:Int=-
         private val upper=listOf(0,7,1,0,6,7,1,7,8,1,8,2,2,8,3,3,8,4,4,8,5,5,8,7,5,7,6)
         val meshIndices=upper+listOf(0,1,9,1,2,9,2,3,9,3,4,9,4,5,9,5,6,9,6,0,9)
         private val upperFaces=upper.chunked(3).map{(a,b,c)->BladeTriangle(profile[a],profile[b],profile[c])}
-        private val galleryFaces=GallerySword.shapes.map{mesh->mesh.top.chunked(3).map{(a,b,c)->
+        private val galleryFaces=GallerySword.surfaces.map{mesh->mesh.top.chunked(3).map{(a,b,c)->
             BladeTriangle(mesh.vertices[a],mesh.vertices[b],mesh.vertices[c])}}
         private val samples=listOf(hammerFaceLocal)+hammerFaceOutline
 
@@ -74,8 +74,8 @@ internal data class BladeSpot(val center:Point,val lift:Float=0f,val shape:Int=-
         fun from(state:ForgeSceneState,lift:Float=0f):BladeSpot? {
             if(!state.active || !state.precisionOn || state.dragon || state.materialMode) return null
             val x=-.076f+.101f*state.spotT.coerceIn(0f,1f)
-            val shape=state.bladeLook?.appearance?.shape ?: -1
-            val mesh=GallerySword.shapes.getOrNull(shape)
+            val shape=state.contactShape
+            val mesh=GallerySword.surfaces.getOrNull(shape)
             if(mesh!=null){
                 val p=mesh.topPoint(x*scale.x)
                 return BladeSpot(Point(anvilTarget.x+base.x+c*p.x+s*p.z,

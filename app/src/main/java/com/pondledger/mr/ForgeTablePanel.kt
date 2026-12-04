@@ -87,6 +87,7 @@ fun ForgeTablePanel(s: ForgeSession, g: ForgeGame) {
                 TableKey("辅助落锤", accent = s.spotLocked || s.selected == 0) { s.action(0) }
             }
             if (g.phase == Phase.FORGE && g.tribute >= g.quota) TableKey("提前敲钟", click = s::prepareBell)
+            TableKey("锤子商店", click = s::openHammerShop)
             TableKey("遗物册") { s.details(Page.BOOK) }
             TableKey("暂停", click = s::pause)
         }
@@ -115,7 +116,11 @@ fun ForgeTablePanel(s: ForgeSession, g: ForgeGame) {
 private fun RelicChoices(s: ForgeSession, g: ForgeGame) {
     val gift = g.phase == Phase.GIFT
     TableText(if (gift) "选一件开炉赠礼" else "用${g.swordName}换一件遗物", 29, bold = true)
-    TableText(if (gift) "三选一，效果持续到本次契约结束。" else "选定后交出当前剑，贡盘不会增加。", 17, ForgeSwatch.LedgerCoolAsh.color)
+    TableText(when {
+        gift -> "三选一，效果持续到本次契约结束。"
+        g.bladeStage == BladeStage.BLANK -> "选定后交出这枚未锻的剑胚，贡盘不会增加。"
+        else -> "选定后交出当前剑，贡盘不会增加。"
+    }, 17, ForgeSwatch.LedgerCoolAsh.color)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         g.shelf.forEachIndexed { slot, relicIndex ->
             val relic = Relic.entries[relicIndex]
@@ -230,15 +235,21 @@ private fun ForgeHeat(g: ForgeGame) {
 
 @Composable
 private fun ForgeReadings(s: ForgeSession, g: ForgeGame) {
+    val stage = g.bladeStage
+    val blank = stage == BladeStage.BLANK
     TableRow {
-        BladePreview(g.look, Modifier.size(145.dp, 43.dp))
+        BladePreview(if (blank) null else g.look, Modifier.size(145.dp, 43.dp), stage)
         Column(Modifier.weight(1f)) {
-            TableText("${g.swordName}  +${g.grade}", 24, bold = true)
-            TableText(g.look.styleName, 15, ForgeSwatch.LedgerCoolAsh.color)
+            TableText(if (blank) Ore.entries.getOrNull(g.ore)?.let { "${it.title} · 剑胚" } ?: "剑胚"
+                else "${g.swordName}  +${g.grade}", 24, bold = true)
+            TableText(if (stage >= BladeStage.PATTERNED) "${stage.title} · ${g.look.styleName}" else stage.title,
+                15, ForgeSwatch.LedgerCoolAsh.color)
         }
         TableText("剑值 ${compactPoints(g.value)}", 22, ForgeSwatch.LedgerHotBrass.color, true)
     }
     val guide = when {
+        blank && s.assistedSwing -> "首锤定形。瞄准剑胚后点「辅助落锤」，也可直接挥锤。"
+        blank -> "首锤定形。抬起短锤，用平锤面敲中砧上的剑胚。"
         s.assistedSwing && s.spotLocked -> "精准点已瞄准。点「辅助落锤」，锤头会落在光环上。"
         s.assistedSwing -> "瞄准剑身光环，点「辅助落锤」；锤头落到剑上时结算。"
         s.spotLocked -> "精准点已瞄准。抬起短锤，平锤面朝下敲到剑身。"
@@ -261,6 +272,8 @@ private fun ForgeReadings(s: ForgeSession, g: ForgeGame) {
     }
     TableText(g.last, 17, ForgeSwatch.LedgerParchment.color)
     CommissionHint(g, onAnvil = true)
+    if (!blank && stage != BladeStage.FINISHED) TableText("继续锻打可逐步完成装饰，也可按当前剑值收藏。入架即以完整外观陈列。",
+        15, ForgeSwatch.LedgerCoolAsh.color)
 }
 
 @Composable
@@ -268,9 +281,11 @@ private fun ForgeActions(s: ForgeSession, g: ForgeGame) {
     TableRow {
         TableKey(if (g.commissionReady) "进贡交单" else "进贡", accent = s.selected == 1 || g.commissionReady,
             modifier = Modifier.weight(1f)) { s.action(1) }
-        TableKey("整剑卖出", modifier = Modifier.weight(1f), click = s::sellBlade)
+        TableKey(if (g.bladeStage == BladeStage.BLANK) "卖出剑胚" else "整剑卖出", modifier = Modifier.weight(1f), click = s::sellBlade)
         TableKey(if (g.merchantHere) "换遗物 / 幽商" else "换遗物", accent = s.selected == 2, modifier = Modifier.weight(1f)) { s.action(2) }
-        TableKey("永久收藏", modifier = Modifier.weight(1f), click = s::collectBlade)
+        if (g.bladeStage == BladeStage.BLANK) {
+            Button(onClick = s::collectBlade, enabled = false, modifier = Modifier.weight(1f)) { Text("首锤后可收藏") }
+        } else TableKey("永久收藏", modifier = Modifier.weight(1f), click = s::collectBlade)
     }
 }
 

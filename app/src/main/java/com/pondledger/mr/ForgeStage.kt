@@ -62,8 +62,13 @@ data class ForgeSceneState(
     val displaySwords:List<BladeLook> = emptyList(),
     val workshopSkins:Map<SkinSlot,Int> = emptyMap(),
     val immersive:Boolean=false,
-    val displayFocus:Int=-1
-)
+    val displayFocus:Int=-1,
+    val bladeStrikes:Int=0,
+    val hasWorkpiece:Boolean=false
+){
+    internal val bladeStage get()=BladeStage.fromStrikes(bladeStrikes)
+    internal val contactShape get()=bladeLook?.let{GallerySword.surfaceId(bladeStage,it.appearance.shape)} ?: -1
+}
 
 internal class StageBinding {
     val room=BenchPlacement()

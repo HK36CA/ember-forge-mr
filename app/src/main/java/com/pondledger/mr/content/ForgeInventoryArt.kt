@@ -111,53 +111,74 @@ private class Stamp(val draw: DrawScope, look: ForgeAppearance) {
     }
 }
 
-/** A top projection of the same blade, hilt and inlay facets that are mounted on the rack. */
-private class BladePlate(shape: Int, motif: Int) {
-    private val blade = GallerySword.shapes[shape]
-    private val sections = blade.vertices.chunked(4)
-    private fun x(p: Point) = .235f - p.x
-    private fun y(p: Point) = .094f + p.z
-    private fun band(edge: Int) = Path().apply {
-        val contour = sections.map { it[edge] } + sections.asReversed().map { it[1] }
-        contour.forEachIndexed { index, p -> if (index == 0) moveTo(x(p), y(p)) else lineTo(x(p), y(p)) }
+/** Orthographic projection of the current workpiece, including its actual grooves and fittings. */
+private class BladePlate(stage: BladeStage, shape: Int, motif: Int) {
+    private val blade = GallerySword.workpiece(stage, shape)
+    val light = Path()
+    val dark = Path()
+
+    private fun Path.triangle(a: Point, b: Point, c: Point) {
+        val winding = (b.x-a.x)*(c.z-a.z) - (b.z-a.z)*(c.x-a.x)
+        if (winding == 0f) return
+        val second = if (winding > 0f) b else c
+        val third = if (winding > 0f) c else b
+        moveTo(.235f-a.x, .094f+a.z)
+        lineTo(.235f-second.x, .094f+second.z)
+        lineTo(.235f-third.x, .094f+third.z)
         close()
     }
-    val first = band(0)
-    val second = band(2)
-    val fittings = blade.fittings(shape, motif).surfaces.mapValues { (_, surface) ->
+
+    init {
+        for (i in blade.top.indices step 3) {
+            val a = blade.vertices[blade.top[i]]
+            val b = blade.vertices[blade.top[i+1]]
+            val c = blade.vertices[blade.top[i+2]]
+            val normal = (b-a).cross(c-a)
+            val face = if (normal.z * normal.y >= 0f) light else dark
+            face.triangle(a,b,c)
+        }
+    }
+    val fittings = blade.fittings(shape, motif, stage).surfaces.mapValues { (_, surface) ->
         Path().apply {
             for (i in surface.triangles.indices step 3) {
-                val a = surface.points[surface.triangles[i]]
-                val b = surface.points[surface.triangles[i + 1]]
-                val c = surface.points[surface.triangles[i + 2]]
-                val winding = (b.x-a.x)*(c.z-a.z) - (b.z-a.z)*(c.x-a.x)
-                if (winding == 0f) continue
-                val second = if (winding > 0f) b else c
-                val third = if (winding > 0f) c else b
-                moveTo(x(a), y(a))
-                lineTo(x(second), y(second))
-                lineTo(x(third), y(third))
-                close()
+                triangle(surface.points[surface.triangles[i]], surface.points[surface.triangles[i+1]],
+                    surface.points[surface.triangles[i+2]])
             }
         }
     }
 }
 
 @Composable
-internal fun BladePreview(look: BladeLook, modifier: Modifier) {
-    val colors = look.appearance
-    val plate = remember(colors.shape, colors.motif) { BladePlate(colors.shape, colors.motif) }
-    Canvas(modifier.semantics { contentDescription = "剑饰预览，${look.styleName}" }) {
+internal fun BladePreview(look: BladeLook?, modifier: Modifier, stage: BladeStage = BladeStage.FINISHED) {
+    val revealed = look?.takeUnless { stage == BladeStage.BLANK }
+    val colors = revealed?.appearance
+    val shape = colors?.shape ?: 0
+    val motif = if (stage >= BladeStage.PATTERNED) colors?.motif ?: 0 else 0
+    val plate = remember(stage, shape, motif) { BladePlate(stage, shape, motif) }
+    val title = when {
+        revealed == null -> "剑胚，尚未定形"
+        stage < BladeStage.PATTERNED -> "${revealed.formName}，${stage.title}"
+        else -> "${revealed.formName}，${stage.title}，${revealed.styleName}"
+    }
+    Canvas(modifier.semantics { contentDescription = title }) {
         val scale = min(size.width / .573f, size.height / .188f)
         withTransform({
             translate((size.width - .573f * scale) * .5f, (size.height - .188f * scale) * .5f)
             scale(scale, scale, Offset.Zero)
         }) {
-            drawPath(plate.first, rgb(colors.body))
-            drawPath(plate.second, lerp(rgb(colors.body), rgb(colors.secondary), .46f))
-            for (role in listOf(HIDE, TRIM, INK, GEM)) {
-                val p = plate.fittings[role] ?: continue
-                drawPath(p, rgb(when (role) { HIDE -> colors.secondary; GEM -> colors.glow; else -> colors.trim }))
+            val plain = lerp(rgb(FULLER_STEEL), rgb(POLISHED_EDGE), .5f)
+            val body = if (colors == null) plain else lerp(plain, rgb(colors.body), stage.dye)
+            val bevel = if (colors == null) rgb(FULLER_STEEL) else lerp(rgb(FULLER_STEEL), rgb(colors.secondary), stage.dye)
+            drawPath(plate.light, body)
+            drawPath(plate.dark, lerp(body, bevel, .46f))
+            for ((role, path) in plate.fittings) {
+                val finish = when (role) {
+                    HIDE -> colors?.secondary
+                    TRIM -> colors?.trim
+                    INK, GEM, ENGRAVING -> colors?.glow
+                    else -> null
+                }
+                drawPath(path, if (finish == null) rgb(role) else lerp(rgb(role), rgb(finish), stage.dye))
             }
         }
     }
