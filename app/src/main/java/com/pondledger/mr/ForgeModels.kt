@@ -3,6 +3,7 @@ package com.pondledger.mr
 import android.util.Log
 import com.pico.spatial.core.math.Vector2
 import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.PointLightComponent
 import com.pico.spatial.core.ecs.ModelComponent
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.resource.MeshModel
@@ -57,6 +58,8 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
     private lateinit var boardRoot:Entity
     private val owners=mutableMapOf<FurnitureId,Entity>()
     private val stands=mutableMapOf<FurnitureId,Entity>()
+    private val standardLegs=mutableMapOf<FurnitureId,Entity>()
+    private val kitLegs=mutableMapOf<SkinSlot,Entity>()
     private lateinit var boardTrim:Entity
     private val handles=mutableMapOf<FurnitureId,Entity>()
     private val indicators=mutableMapOf<FurnitureId,LayoutIndicator>()
@@ -91,6 +94,7 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
     private val rackTags=mutableListOf<Entity>()
     private lateinit var roomFloor:Entity
     private var smithy:Entity?=null
+    private var lampRig:Entity?=null
     private var displayRack:Entity?=null
     private var lastImmersive=false
     private var lastDisplay:List<BladeLook>?=null
@@ -98,7 +102,7 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
     private var hammerVariant=0
     private val appliedSkins=mutableMapOf<SkinSlot,Int>()
     private val enamel=mutableMapOf<SkinSlot,Entity>()
-    private data class FinishTarget(val node:Entity,val finish:ForgeFinish,val color:Int)
+    private data class FinishTarget(val node:Entity,val finish:ForgeFinish,val originalColor:Int,val workingTool:Boolean)
     private val finishTargets=mutableMapOf<SkinSlot,MutableList<FinishTarget>>()
     private val stationFinish=mutableMapOf<Pair<ForgeFinish,Int>,PhysicallyBasedMaterial>()
     private class SwordSlot(val host:Entity){
@@ -156,7 +160,9 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
             furnitureFootprint(kind)?.let{pad->
                 val legs=group(owner,"Stand_${kind.name}",0f,pad.bottom,0f)
                 legs.resize(1f,.72f,1f)
-                meshFurniture(legs,"Legs_${kind.name}",ForgeFurniture.stand(kind))
+                val original=group(legs,"OriginalTrestle",0f,0f,0f)
+                standardLegs[kind]=original
+                meshFurniture(original,"Legs_${kind.name}",ForgeFurniture.stand(kind))
                 stands[kind]=legs
             }
             val p=furnitureHandle(kind,BOARD_TRIM_HEIGHT)
@@ -180,8 +186,10 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
         buildFrenzy(stations[0])
         spotMarker=group(root,"StrikeTarget",0f,0f,0f)
         fun bullseye(name:String,tint:Int):Entity=group(spotMarker,name,0f,0f,0f).also{e->
-            torus(e,"StrikeCircle",0f,0f,0f,BladeSpot.RADIUS,.00135f,tint,true)
-            torus(e,"SightRing",0f,.0001f,0f,.006f,.00085f,tint,true)
+            // A dark insulating rim keeps the light ring readable over orange steel.
+            torus(e,"StrikeContrast",0f,-.0005f,0f,BladeSpot.RADIUS,.0034f,0x202635)
+            torus(e,"StrikeCircle",0f,.0009f,0f,BladeSpot.RADIUS,.00205f,tint,true)
+            torus(e,"SightRing",0f,.0005f,0f,.0074f,.00110f,tint,true)
             val mesh=geometry("StrikeDot"){MeshResource.createCylinder(.0012f,.002f)}
             node(e,"Center",mesh,tint,true)
         }
@@ -193,7 +201,8 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
         furnace(group(stations[2],"CastingVessel",0f,0f,0f).apply{resize(2.02f,2.18f,2.02f)})
         for((i,station) in stations.withIndex()) {
             val color=listOf(ember,0xF9D777,blue)[i]
-            val ring=torus(station,"SelectionHalo",0f,.013f,0f,listOf(.230f,.171f,.202f)[i],.004f,color,true)
+            val ring=torus(station,"SelectionHalo",0f,.013f,0f,listOf(.324f,.171f,.202f)[i],.004f,color,true)
+            if(i==0)ring.resize(1f,1f,.64f)
             ring.enabled=false
             rings+=ring
         }
@@ -210,7 +219,7 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
     private fun buildBench() {
         meshFurniture(root,"BenchJoinery",ForgeFurniture.benchTop())
         meshFurniture(root,"ForgingTongs",ForgeFurniture.benchTongs())
-        surface(ForgeFinish.IRON,box(root,"AnvilBedding",anvilTarget.x,.002f,anvilTarget.z,.58f,.004f,.31f,0x48454A))
+        surface(ForgeFinish.IRON,box(root,"AnvilBedding",anvilTarget.x-.042f,.002f,anvilTarget.z,.75f,.004f,.354f,0x48454A))
         for(x in listOf(-.433f,.433f))for(z in listOf(-.226f,.226f)){
             val head=cylinder(root,"Rivet",x,.003f,z,.006f,.008f,brass)
             surface(ForgeFinish.BRASS,head)
@@ -219,7 +228,7 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
     }
 
     private fun anvil(station:Entity) {
-        val body=group(station,"AnvilCasting",0f,0f,0f).apply{resize(2.35f,1.85f,2.0f)}
+        val body=group(station,"AnvilCasting",0f,0f,0f).apply{resize(AnvilDeck.SCALE_X,AnvilDeck.SCALE_Y,AnvilDeck.SCALE_Z)}
         meshFurniture(body,"ForgedAnvil",ForgeAnvilGeometry.casting(),finishes=ForgeAnvilGeometry.finishes)
         val base=BladeSpot.base
         blade=group(station,"SwordBlank",base.x,base.y,base.z)
@@ -608,22 +617,34 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
                 val hot=glowing*.25f
                 val stage=forgedStyle.stage
                 val dye=forgedStyle.look!!.appearance.body
-                val tint=when {stage==BladeStage.BLANK->0f;hueStep>=0->.94f;else->.024f+.14f*hot}
-                val emission=when {stage==BladeStage.BLANK->0f;hueStep>=0->.54f;else->.018f+.12f*hot*hot}
+                val temper=ForgeSteelHeat.at(stage)
+                val halo=if(hueStep>=0).94f else (.024f+.14f*hot)*(1f-temper.coverage)
+                fun ember(shift:Int):Float{
+                    val skin=linearChannel(temper.face,shift)
+                    return skin+(linearChannel(temper.edge,shift)-skin)*(.10f+.32f*hot)
+                }
                 val r=linearChannel(hue,16)
                 val g=linearChannel(hue,8)
                 val b=linearChannel(hue,0)
                 fun base(channel:Float,shift:Int):Float{
                     val neutral=linearChannel(if(stage<=BladeStage.SHAPED)0x98A0A4 else 0xBBC3C8,shift)
                     val metal=neutral*(1f-stage.dye)+(.012f+.985f*linearChannel(dye,shift))*stage.dye
-                    return metal*(1f-tint)+channel*tint
+                    val billet=metal*(1f-temper.coverage)+ember(shift)*temper.coverage
+                    return billet*(1f-halo)+channel*halo
                 }
-                fun light(channel:Float,shift:Int)=channel*emission+
-                    if(hueStep<0)linearChannel(dye,shift)*(.13f+.065f*hot)*stage.dye else 0f
-                steel.setBaseColor(Color4(base(r,16),base(g,8),base(b,0),1f))
-                steel.setEmissiveColor(Color4(light(r,16),light(g,8),light(b,0),1f))
+                fun light(channel:Float,shift:Int)=if(hueStep>=0)channel*.72f
+                    else ember(shift)*temper.emission+linearChannel(dye,shift)*(.13f+.065f*hot)*stage.dye
+                if(stage<=BladeStage.EDGED){
+                    val cooling=1f-.14f*stage.ordinal
+                    val gain=if(hueStep>=0)1f else (.84f+.12f*hot)*cooling
+                    steel.setBaseColor(Color4(1f,.94f*cooling,.81f*cooling,1f))
+                    steel.setEmissiveColor(Color4(gain,gain*(.97f-.07f*stage.ordinal),gain*.86f,1f))
+                }else{
+                    steel.setBaseColor(Color4(base(r,16),base(g,8),base(b,0),1f))
+                    steel.setEmissiveColor(Color4(light(r,16),light(g,8),light(b,0),1f))
+                }
                 if(heatChanged){
-                    steel.setMetallic((if(stage<=BladeStage.SHAPED).54f else .80f)-.15f*hot)
+                    steel.setMetallic(.80f-.53f*temper.coverage-.08f*hot)
                     steel.setRoughness(if(stage<=BladeStage.SHAPED).78f else .32f+.10f*hot)
                 }
             }
@@ -660,6 +681,19 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
                 smithy=shell
             }
             smithy?.enabled=lastImmersive
+            if(lastImmersive){
+                val rig=group(requireNotNull(smithy),"RoomLuminaires",0f,0f,0f)
+                for(lamp in GalleryWorkshop.lamps){
+                    val p=lamp.socket
+                    val light=group(rig,lamp.name,p.x,p.y-lamp.outletBelow,p.z)
+                    val color=Color4(linearChannel(lamp.hue,16),linearChannel(lamp.hue,8),linearChannel(lamp.hue,0),1f)
+                    light.components.set(PointLightComponent(color,lamp.lumens,lamp.radius))
+                }
+                lampRig=rig
+            }else{
+                lampRig?.takeIf{it.valid}?.destroy()
+                lampRig=null
+            }
         }
         val work=state.bladeLook.takeIf{state.hasWorkpiece && !state.materialMode}
         val step=state.bladeStage
@@ -693,7 +727,7 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
                     hammer?.close();hammerEcho?.close();hammer=null;hammerEcho=null
                     hammerUnavailable=false;echoUnavailable=false;hammerVariant=variant
                 }
-            }else if(variant!=0 || appliedSkins.containsKey(slot))stationStyle(slot,variant)
+            }else stationStyle(slot,variant)
             appliedSkins[slot]=variant
         }
     }
@@ -715,7 +749,7 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
     }
 
     private fun faceRole(shape:Int,stage:BladeStage)=when{
-        stage<=BladeStage.SHAPED->2
+        stage<=BladeStage.EDGED->2
         stage>=BladeStage.PATTERNED && (shape==2 || shape==3)->1
         else->0
     }
@@ -749,8 +783,9 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
         val type=a.shape
         val faceKey=faceRole(type,stage)
         val face=slot.dyes.getOrPut(faceKey){dyeMaterial(when(faceKey){
-            2->ForgeFinish.IRON;1->ForgeFinish.WOOTZ;else->ForgeFinish.STEEL})}
-        dye(face,if(stage==BladeStage.FINISHED)a.body else 0x9BA3A8,if(stage==BladeStage.FINISHED).23f else .012f,.012f)
+            2->ForgeFinish.BILLET_HEAT;1->ForgeFinish.WOOTZ;else->ForgeFinish.STEEL})}
+        val temper=ForgeSteelHeat.at(stage)
+        dye(face,if(stage==BladeStage.FINISHED)a.body else temper.face,if(stage==BladeStage.FINISHED).23f else temper.emission,.012f)
         fun roleMaterial(role:Int):PhysicallyBasedMaterial{
             val finish=when(role){HIDE->ForgeFinish.LEATHER;IRON_TANG->ForgeFinish.IRON;else->null}
             val p=slot.dyes.getOrPut(role){dyeMaterial(finish)}
@@ -766,8 +801,19 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
             slot.model=host
             val surfaceId=GallerySword.surfaceId(stage,type)
             val form=GallerySword.surfaces[surfaceId]
-            val mesh=shape("GalleryBlade$surfaceId",form.vertices,form.indices,form.uvs)
-            slot.face=node(host,"BevelledBlade",mesh,steel).also{assign(it,face)}
+            if(stage<=BladeStage.EDGED){
+                val top=shape("HeatedBlade${surfaceId}Top",form.vertices,form.top,form.heatUvs)
+                slot.face=node(host,"BilletHeatFace",top,temper.face).also{assign(it,face)}
+                val wall=shape("HeatedBlade${surfaceId}Wall",form.vertices,form.indices.drop(form.top.size),form.uvs)
+                val oxide=slot.dyes.getOrPut(-10){dyeMaterial(ForgeFinish.IRON)}
+                dye(oxide,if(stage==BladeStage.BLANK)0x8D3022 else 0x702C24,.20f-.04f*stage.ordinal)
+                oxide.setMetallic(.47f)
+                oxide.setRoughness(.80f)
+                assign(node(host,"BilletOxideWall",wall,0x7D2A20),oxide)
+            }else{
+                val mesh=shape("GalleryBlade$surfaceId",form.vertices,form.indices,form.uvs)
+                slot.face=node(host,"BevelledBlade",mesh,steel).also{assign(it,face)}
+            }
             val fittings=swordFittings.getOrPut(Triple(type,if(stage>=BladeStage.PATTERNED)a.motif else 0,stage)){
                 form.fittings(type,a.motif,stage).surfaces.map{(role,skin)->
                     val pattern=if(role==ENGRAVING)a.motif else 0
@@ -793,42 +839,56 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
             if(finish in listOf(ForgeFinish.STEEL,ForgeFinish.MAGNETITE,ForgeFinish.STARSILVER,ForgeFinish.DRAGONCRYSTAL))continue
             val e=target.node
             surfaceLibrary.forgetPending(e)
-            if(variant==0){assign(e,material(target.color,false));surface(finish,e);continue}
-            val tint=when(finish){
-                ForgeFinish.COPPER,ForgeFinish.BRASS->a.trim
-                ForgeFinish.LEATHER,ForgeFinish.FELT,ForgeFinish.BLUED->a.secondary
-                else->a.body
+            if(variant==0 && target.workingTool){
+                assign(e,material(target.originalColor,false))
+                surface(finish,e)
+                continue
             }
-            val p=stationFinish.getOrPut(finish to tint){
-                dyeMaterial(finish).also{dye(it,tint,if(finish==ForgeFinish.BRASS || finish==ForgeFinish.COPPER).16f else .24f,.012f)}
+            val metal=if(variant==2)ForgeFinish.STEEL else ForgeFinish.BRASS
+            val coat=if(variant==1)ForgeFinish.JADE else ForgeFinish.LAPIS
+            val mapped=if(variant==0)when(finish){
+                ForgeFinish.OAK,ForgeFinish.HICKORY->ForgeFinish.OAK
+                ForgeFinish.COPPER,ForgeFinish.BRASS->ForgeFinish.BRASS
+                ForgeFinish.FIREBRICK,ForgeFinish.SLATE->ForgeFinish.BLUED
+                ForgeFinish.ENAMEL,ForgeFinish.JADE->ForgeFinish.OAK
+                ForgeFinish.BLUED->if(slot==SkinSlot.BOARD)ForgeFinish.OAK else ForgeFinish.BLUED
+                else->finish
+            }else when(finish){
+                ForgeFinish.BRASS,ForgeFinish.COPPER->metal
+                ForgeFinish.ENAMEL,ForgeFinish.JADE,ForgeFinish.FELT,ForgeFinish.FIREBRICK->coat
+                ForgeFinish.OAK,ForgeFinish.HICKORY->if(variant==1)ForgeFinish.HICKORY else ForgeFinish.BLUED
+                else->finish
+            }
+            val tint=when(mapped){
+                metal->a.trim
+                ForgeFinish.OAK,coat->a.body
+                else->a.secondary
+            }
+            val p=stationFinish.getOrPut(mapped to tint){
+                val floor=when{variant==0->.63f;mapped==coat->.42f;else->.26f}
+                dyeMaterial(mapped).also{dye(it,tint,.10f,floor)}
             }
             assign(e,p)
         }
         enamel.remove(slot)?.let{if(it.valid)it.destroy()}
+        kitLegs.remove(slot)?.takeIf{it.valid}?.destroy()
+        val id=FurnitureId.entries.firstOrNull{it.name==slot.name}
+        id?.let{standardLegs[it]}?.enabled=variant==0
         if(variant==0)return
         val owner=when(slot){
             SkinSlot.RACK->displayRack
             SkinSlot.BOARD->boardTrim
-            else->FurnitureId.entries.firstOrNull{it.name==slot.name}?.let(owners::get)
+            else->id?.let(owners::get)
         } ?:return
-        val at:Point
-        val size:Pair<Float,Float>
-        when(slot){
-            SkinSlot.RACK->{at=Point(0f,1.61f,.055f);size=1.06f to .046f}
-            SkinSlot.BOARD->{at=Point(0f,-BOARD_TRIM_HEIGHT*.5f-.014f,.003f);size=BOARD_TRIM_WIDTH*.88f to .020f}
-            else->{
-                val env=furnitureEnvelope(FurnitureId.valueOf(slot.name))
-                at=Point(0f,if(slot==SkinSlot.TRAY).010f else -.026f,env.halfZ+.002f)
-                size=env.halfX*1.90f to if(slot==SkinSlot.TRAY).030f else .039f
-            }
+        val finishMap=WorkshopJoinery.finishes(a)
+        val casing=group(owner,"FurnitureCase",0f,0f,0f)
+        meshFurniture(casing,"Case_${slot.name}_$variant",WorkshopJoinery.casing(slot,a),finishes=finishMap)
+        enamel[slot]=casing
+        if(id!=null && stands.containsKey(id)){
+            val trestle=group(stands.getValue(id),"ThemedTrestle",0f,0f,0f)
+            meshFurniture(trestle,"Trestle_${slot.name}_$variant",WorkshopJoinery.trestle(id,a),finishes=finishMap)
+            kitLegs[slot]=trestle
         }
-        val deco=group(owner,"EnamelFrieze",at.x,at.y,at.z)
-        val band=GalleryWorkshop.enamelBand(size.first,size.second,a)
-        val nodes=meshFurniture(deco,"Frieze_${slot.name}_$variant",band,finishes=emptyMap())
-        band.surfaces.keys.zip(nodes).forEach{(color,part)->
-            if(color==a.glow)assign(part,material(color,true))
-        }
-        enamel[slot]=deco
     }
 
     private fun group(parent:Entity,name:String,x:Float,y:Float,z:Float)=Entity().also{
@@ -854,9 +914,13 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
                         "Counter_RELIC","RelicCabinet","RelicCasting"->SkinSlot.RELIC
                         "Bezel"->SkinSlot.BOARD
                         "GalleryCabinet"->SkinSlot.RACK
-                        else->null
+                        else->if(name.startsWith("Legs_") || name.startsWith("Bracket_"))
+                            SkinSlot.entries.firstOrNull{it.name==name.substringAfter('_')} else null
                     }
-                    if(slot!=null)finishTargets.getOrPut(slot){mutableListOf()}.add(FinishTarget(e,finish,color))
+                    if(slot!=null){
+                        val tool=name=="ForgedAnvil" || name=="TributeBalance" || name=="RelicCasting"
+                        finishTargets.getOrPut(slot){mutableListOf()}.add(FinishTarget(e,finish,color,tool))
+                    }
                 }
             }
         }

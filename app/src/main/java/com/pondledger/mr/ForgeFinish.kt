@@ -9,6 +9,7 @@ internal enum class ForgeFinish(val asset:String, val metallic:Float, val roughn
     STEEL("ground_steel",.80f,.32f),
     BLUED("blued_iron",.68f,.40f),
     IRON("hammered_iron",.65f,.57f),
+    BILLET_HEAT("billet_heat",.24f,.69f),
     LEATHER("leather",.01f,.70f),
     FELT("oxblood_felt",0f,.95f),
     FIREBRICK("firebrick",0f,.93f),

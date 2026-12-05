@@ -79,7 +79,11 @@ data class ForgeSkin(val slot: SkinSlot, val variant: Int, val title: String, va
     val appearance get() = if (slot == SkinSlot.HAMMER)
         if (variant/3 == 0) ForgeAppearance(0x738399,0x843B29,0xF7A627,0xFF5A24,variant%3,0)
         else appearance(listOf(0, 5, 3)[variant / 3], variant % 3, variant / 3)
-        else appearance(if (variant == 0) 0 else (slot.ordinal + variant - 1) % (palettes.size - 1) + 1, variant, (slot.ordinal + variant) % 4)
+        else when (variant) {
+            1 -> ForgeAppearance(0x228577,0x644634,0xE4B45F,0x86D7AE,1,1)
+            2 -> ForgeAppearance(0x354F94,0x364553,0xBFCCD7,0x80ADF5,2,2)
+            else -> ForgeAppearance(0x986849,0x414952,0xC79B61,0xD3AF79,0,0)
+        }
     companion object {
         val catalog: List<ForgeSkin> = buildList {
             val profiles = listOf("横头锻锤", "球头锤", "双面方锤")
@@ -90,9 +94,21 @@ data class ForgeSkin(val slot: SkinSlot, val variant: Int, val title: String, va
             for (i in prices.indices) add(ForgeSkin(SkinSlot.HAMMER, i, "${coats[i/3]}·${profiles[i%3]}",
                 effects[i%3] + coatEffects[i/3], prices[i].toBigInteger()))
             for (slot in SkinSlot.entries.drop(1)) {
-                add(ForgeSkin(slot, 0, "原作·${slot.title}", "工坊原装外观", BigInteger.ZERO))
-                add(ForgeSkin(slot, 1, "雕花·${slot.title}", "更换器形、表面与饰边", (150L * slot.ordinal).toBigInteger()))
-                add(ForgeSkin(slot, 2, "星纹·${slot.title}", "星纹饰面与对比金属嵌边", (2200L * slot.ordinal).toBigInteger()))
+                add(ForgeSkin(slot, 0, "炉匠原装·${slot.title}", "橡木、拉丝黄铜与铁灰五金，六件工位通用的免费外观", BigInteger.ZERO))
+                val jade = when(slot) {
+                    SkinSlot.BOARD -> "扇冠、描金侧框与翠色珐琅"
+                    SkinSlot.RACK -> "拱顶屏风、六扇翠羽衬板与黄铜剑钩"
+                    SkinSlot.TRAY -> "三格翠釉矿床与扇贝形靠背"
+                    else -> "弧肩台面、铜脉扇饰与束腰木柱"
+                }
+                val lapis = when(slot) {
+                    SkinSlot.BOARD -> "折角银框与青金罗盘冠"
+                    SkinSlot.RACK -> "折角星图屏、六席剑托与银色星盘"
+                    SkinSlot.TRAY -> "三座八角青金料座与银色护栏"
+                    else -> "切角青金台面、罗盘嵌件与桁架脚"
+                }
+                add(ForgeSkin(slot, 1, "翠羽珐琅·${slot.title}", jade, (150L * slot.ordinal).toBigInteger()))
+                add(ForgeSkin(slot, 2, "青金星仪·${slot.title}", lapis, (2200L * slot.ordinal).toBigInteger()))
             }
         }
         private val byId = catalog.associateBy { it.id }
@@ -111,7 +127,8 @@ data class ForgeAccount(
     val relicPool: List<Int> = List(Relic.entries.size){0},
     val selectedRelics: List<Int> = List(Relic.entries.size){0},
     val displaySwordId: String? = null,
-    val sourceSlot: Int? = null
+    val sourceSlot: Int? = null,
+    val achievements: Set<ForgeAchievement> = emptySet()
 ) {
     val displaySword get() = collection.firstOrNull { it.id == displaySwordId }
     fun equippedSkin(slot: SkinSlot) = equipped[slot]?.let(ForgeSkin::find)?.takeIf { it.slot == slot && it.id in ownedSkins } ?: ForgeSkin.standard(slot)
@@ -123,6 +140,18 @@ data class ForgeAccount(
     fun equip(id: String): ForgeAccount {
         val skin = ForgeSkin.find(id) ?: return this
         return if (id in ownedSkins) copy(equipped = equipped + (skin.slot to id)) else this
+    }
+    fun workshopSetPrice(variant: Int): BigInteger = ForgeSkin.catalog
+        .filter { it.slot != SkinSlot.HAMMER && it.variant == variant && it.id !in ownedSkins }
+        .fold(BigInteger.ZERO) { sum, skin -> sum + skin.price }
+
+    fun equipWorkshopSet(variant: Int): ForgeAccount {
+        val items = ForgeSkin.catalog.filter { it.slot != SkinSlot.HAMMER && it.variant == variant }
+        if (items.isEmpty() || items.all { equippedSkin(it.slot).id == it.id }) return this
+        val cost = workshopSetPrice(variant)
+        if (coins < cost) return this
+        return copy(coins = coins - cost, ownedSkins = ownedSkins + items.map { it.id },
+            equipped = equipped + items.associate { it.slot to it.id })
     }
     fun changeInheritance(relic: Relic, delta: Int): ForgeAccount {
         val i = relic.ordinal

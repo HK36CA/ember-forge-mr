@@ -14,7 +14,7 @@ internal class GallerySword private constructor(private val sections:List<Row>,
     private fun bevel(s:Row,f:Float):Point{
         val depth=if(grooved && abs(f) in .29f.. .40f)minOf(.00145f,s.ridge*.19f) else 0f
         return Point(s.x,rimY+(s.ridge-rimY)*(1f-abs(f))-depth,
-            s.center+f*if(f>=0)s.right else s.left)
+            s.center+1.18f*f*(if(f>=0)s.right else s.left))
     }
     val vertices=sections.flatMap{s->fractions.map{bevel(s,it)}+Point(s.x,-.004f,s.center)}
     val top=buildList {
@@ -32,6 +32,11 @@ internal class GallerySword private constructor(private val sections:List<Row>,
         for(j in 0 until fractions.lastIndex)addAll(listOf(j,stride-1,j+1,k+j,k+j+1,k+stride-1))
     }
     val uvs=vertices.map{(it.x+.337f)/.455f to .5f-it.z*6.5f}
+    val heatUvs by lazy {
+        val start=sections.first().x
+        val span=sections.last().x-start
+        vertices.mapIndexed{index,p->(p.x-start)/span to (1f+fractions.getOrElse(index%stride){0f})*.5f}
+    }
     private fun sample(x:Float):Row{
         val right=sections.indexOfFirst{it.x>=x}.let{if(it<0)sections.lastIndex else it.coerceAtLeast(1)}
         val a=sections[right-1];val b=sections[right]

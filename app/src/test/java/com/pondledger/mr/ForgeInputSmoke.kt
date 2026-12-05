@@ -128,7 +128,7 @@ class ForgeInputSmoke {
             val pickOre=operation==ForgeInputAction.Grab
             val point=when(operation){
                 ForgeInputAction.Grab -> WorkshopFrames(flat,WorkshopLayout()).oreInBench[1]
-                ForgeInputAction.Place -> anvilTarget
+                ForgeInputAction.Place -> anvilTarget.copy(y=AnvilDeck.Y+.014f,z=anvilTarget.z+AnvilDeck.HALF_Z)
                 else -> WorkshopFrames(flat,WorkshopLayout()).stationInBench[1]
             }
             val origin=flat.world(point.copy(z=point.z+.75f))
@@ -245,6 +245,7 @@ class ForgeInputSmoke {
         fun verticalAim(offset:Float)=Aim(center+Point(offset,.55f,0f),Point(0f,-1f,0f))
         assertTrue(spot.gazed(verticalAim(.0475f)))
         assertFalse(spot.gazed(verticalAim(.0485f)))
+        assertTrue(spot.gazed(verticalAim(.052f),1.12f))
         assertFalse(spot.contains(center+Point(.025f,0f,0f)))
         val faceDown=HammerRotation.pitch(-90f)
         fun globalPose(local:HammerPose)=HammerPose(bench.world(local.position),HammerRotation.yaw(bench.yaw)*local.rotation)
@@ -274,7 +275,7 @@ class ForgeInputSmoke {
         }
         assertEquals(listOf(ForgePress(0,1,precise=true)),stroke(0f))
         assertEquals(listOf(ForgePress(0,1,precise=false)),stroke(.039f))
-        assertEquals(listOf(ForgePress(0,1,precise=true)),stroke(.039f,lock=true))
+        assertEquals(listOf(ForgePress(0,1,precise=true,eyeHammer=true)),stroke(.039f,lock=true))
         assertTrue("Bare anvil behind the blade is never a forge hit",stroke(.030f,zOffset=.145f,lock=true).isEmpty())
         assertTrue("The peen and the cheek cannot smith",stroke(0f,rotation=HammerRotation.pitch(90f)).isEmpty() &&
             stroke(0f,rotation=HammerRotation.pitch(-15f)).isEmpty())
@@ -336,6 +337,10 @@ class ForgeInputSmoke {
         assertTrue("A trigger or pinch cannot start a default swing",picker.echoPose==null)
         frame(242,0f,away)
         assertTrue(!picker.spotLocked)
+        assertNull(picker.gazeMark)
+        val unmarkedStation=WorkshopFrames(bench,WorkshopLayout()).stationInBench[1]
+        frame(251,0f,toAim(Point(.08f,.46f,.65f),unmarkedStation))
+        assertNull("A workstation can be selected without drawing a gaze cursor",picker.gazeMark)
         frame(270,0f,eye)
         frame(460,0f,eye)
         frame(480,1f,eye)
@@ -346,7 +351,7 @@ class ForgeInputSmoke {
         frame(533,1f,eye)
         assertEquals(listOf(ForgePress(0,1,precise=true)),events)
         val face=picker.echoPose!!.face
-        assertEquals(center.y,face.y,.0001f)
+        assertEquals(spot.contact.y,face.y,.0001f)
         assertTrue(spot.contains(face))
         frame(753,0f,eye,assist.copy(strikeSerial=1,spotT=.85f))
         assertTrue(!picker.spotLocked)
@@ -363,6 +368,17 @@ class ForgeInputSmoke {
             if(!config.assistedSwing)assertTrue(panelHits.isEmpty())
         }
         assertEquals("Explicit seated assistance animates the panel strike",listOf(ForgePress(0,-1)),panelHits)
+        val plainAssist=assist.copy(precisionOn=false,bladeLook=BladeLook(83),bladeStrikes=1,hasWorkpiece=true)
+        panelPicker.reset()
+        panelHits.clear()
+        for((t,id) in listOf(410L to 0,430L to 1,490L to 1)){
+            val lift=if(t==490L).019f else .002f
+            panelPicker.acceptFrame(bench,plainAssist.copy(panelStrikeSerial=id,panelPrecise=true),t,null,emptyList(),
+                .82f,.40f,{},{panelHits+=it},{},workpieceLift=lift)
+        }
+        assertEquals(listOf(ForgePress(0,-1)),panelHits)
+        val difference=panelPicker.echoPose!!.face-BladeSpot.onBlade(plainAssist,.5f,.019f).contact
+        assertTrue("Unmarked assist follows the moving steel and awards an ordinary strike",difference.dot(difference)<1e-8f)
         val fastPanel=ForgePicking()
         val assistedHits=mutableListOf<ForgePress>()
         fun panelAt(t:Long,id:Int) {

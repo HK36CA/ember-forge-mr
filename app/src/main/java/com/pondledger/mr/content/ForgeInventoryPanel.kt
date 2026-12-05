@@ -147,6 +147,19 @@ internal fun ShopPanel(s: ForgeSession) {
                 EquipmentPreview(slot, shown.appearance, shown.variant, Modifier.fillMaxWidth().height(if (narrow) 58.dp else 74.dp))
                 Caption(shown.title, emphasis = true)
                 Caption(if (hammer) "锻造加成  ${shown.detail}" else shown.detail)
+                if (!hammer) {
+                    val setCost = account.workshopSetPrice(shown.variant)
+                    val allEquipped = SkinSlot.entries.filter { it != SkinSlot.HAMMER }
+                        .all { account.equippedSkin(it).variant == shown.variant }
+                    val setLabel = when {
+                        allEquipped -> "六件工位已成套"
+                        setCost.signum() == 0 -> "装备全套六件工位"
+                        else -> "购齐并装备六件 · ${points(setCost)} 金币"
+                    }
+                    Key(setLabel, Modifier.fillMaxWidth(), enabled = !allEquipped && account.coins >= setCost) {
+                        s.equipWorkshopSet(shown.variant)
+                    }
+                }
             }
             if (narrow) {
                 Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
@@ -180,6 +193,39 @@ internal fun ShopPanel(s: ForgeSession) {
                     else -> "购买并装备"
                 }, current = !wearing && (owned || affordable), enabled = !wearing && (owned || affordable)) {
                     if (owned) s.equipSkin(shown.id) else s.buyAndEquipSkin(shown.id)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AchievementPanel(s: ForgeSession) {
+    val earned = s.account.achievements
+    var secrets by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Header("工坊成就册", "已解锁 ${earned.size} / ${ForgeAchievement.entries.size} · 三个存档共享", s::back)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Key("工坊成就", current = !secrets) { secrets = false }
+            Key("隐藏成就", current = secrets) { secrets = true }
+        }
+        key(secrets) {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ForgeAchievement.entries.filter { (it.secretHint != null) == secrets }.forEach { badge ->
+                    val unlocked = badge in earned
+                    val title = if (secrets && !unlocked) "未揭晓" else badge.title
+                    val progress = if (unlocked) null else when (badge) {
+                        ForgeAchievement.PRECISE -> "本契约 ${s.game?.precisionHits ?: 0}/12"
+                        ForgeAchievement.FOUR_FORMS -> "馆藏 ${s.account.collection.map { it.look.appearance.shape }.distinct().size}/4 种"
+                        else -> null
+                    }
+                    Column {
+                        Caption(if (unlocked) "已点亮 · $title" else title, emphasis = unlocked)
+                        val detail = if (unlocked) badge.requirement else badge.secretHint ?: badge.requirement
+                        Caption(if (progress == null) detail else "$detail　$progress", muted = true)
+                    }
                 }
             }
         }

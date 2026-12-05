@@ -8,6 +8,7 @@ import kotlin.math.sin
 internal object GalleryWorkshop {
     const val SLATE=0x465060
     const val WOOD=0x68422E
+    private const val RACK_BACK=0x976C48
     const val DARK=0x383D43
     const val BRONZE=0xB08450
     const val BRICK=0x76503F
@@ -15,10 +16,46 @@ internal object GalleryWorkshop {
     const val GLASS=0x315369
     const val EMBERS=0xFF964F
     const val DAYLIGHT=0x68DDF4
-    val finishes=mapOf(SLATE to ForgeFinish.SLATE,WOOD to ForgeFinish.OAK,DARK to ForgeFinish.BLUED,
+    val finishes=mapOf(SLATE to ForgeFinish.SLATE,WOOD to ForgeFinish.OAK,RACK_BACK to ForgeFinish.HICKORY,DARK to ForgeFinish.BLUED,
         BRONZE to ForgeFinish.BRASS,BRICK to ForgeFinish.FIREBRICK,JADE to ForgeFinish.JADE)
 
+    data class Lamp(val name:String,val socket:Point,val hue:Int,val lumens:Float,val radius:Float,val outletBelow:Float=0f)
+    // The key and fill hang in front of the work, while the glowing hearth lights the rear masonry.
+    val lamps=listOf(
+        Lamp("AmberTaskPendant",Point(-.89f,2.22f,.60f),0xFFE0AB,1750f,6.2f,.26f),
+        Lamp("DaylightPendant",Point(1.45f,2.60f,-.16f),0xD6E8FF,1500f,6.4f,.26f),
+        Lamp("HearthFire",Point(.85f,1.06f,-2.59f),0xFF9D56,880f,4.4f))
+    private fun FurnitureGeometry.pendants(glass:Boolean){
+        for(lamp in lamps.take(2)){
+            val p=lamp.socket
+            if(glass){
+                // A broad six-panel milk-glass lantern stays legible against the dark roof.
+                val skin=surfaces.getOrPut(lamp.hue){FurnitureSurface()}
+                fun ring(h:Float,r:Float)=List(6){i->
+                    val angle=i*PI/3
+                    Point(p.x+r*cos(angle).toFloat(),p.y+h,p.z+r*sin(angle).toFloat())
+                }
+                val rings=listOf(ring(-.10f,.072f),ring(-.034f,.145f),ring(.11f,.13f))
+                for((lo,hi) in rings.zipWithNext())for(i in 0..5){
+                    val j=(i+1)%6
+                    skin.face(listOf(lo[i],hi[i],hi[j],lo[j]))
+                }
+                skin.face(rings.first())
+            }else{
+                block(p.x,(3.48f+p.y+.14f)*.5f,p.z,.024f,3.48f-p.y-.14f,.024f,DARK)
+                block(p.x,p.y+.132f,p.z,.31f,.043f,.30f,BRONZE,.010f)
+                for(i in 0..5){
+                    val t=i*PI/3;val x=cos(t).toFloat();val z=sin(t).toFloat()
+                    strut(Point(p.x+x*.135f,p.y+.115f,p.z+z*.135f),
+                        Point(p.x+x*.148f,p.y-.034f,p.z+z*.148f),.011f,.011f,DARK)
+                }
+                block(p.x,p.y-.108f,p.z,.15f,.021f,.15f,BRONZE,.006f)
+            }
+        }
+    }
+
     fun room()=FurnitureGeometry().apply {
+        pendants(false)
         val w=6.9f;val d=7.2f;val h=3.5f
         // Overlapping returns prevent the MR background showing through at the corners.
         block(0f,-.082f,0f,w+.3f,.16f,d+.3f,SLATE)
@@ -88,6 +125,7 @@ internal object GalleryWorkshop {
         block(hx,.81f,hz+.224f,1.14f,.040f,.035f,DARK)
     }
     fun lights()=FurnitureGeometry().apply{
+        pendants(true)
         fun flame(x:Float,z:Float,h:Float,w:Float,lean:Float,color:Int){
             val s=surfaces.getOrPut(color){FurnitureSurface()}
             fun ring(dx:Float,y:Float,r:Float)=List(7){i->
@@ -122,7 +160,7 @@ internal object GalleryWorkshop {
     const val rackY=1.19f
     fun rack()=FurnitureGeometry().apply {
         block(0f,1.18f,-.067f,1.08f,.84f,.066f,WOOD,.018f)
-        block(0f,1.18f,-.025f,1.005f,.77f,.024f,DARK,.014f)
+        block(0f,1.18f,-.025f,1.005f,.77f,.024f,RACK_BACK,.014f)
         for(side in listOf(-1,1)){
             block(side*.544f,.83f,-.069f,.085f,1.64f,.105f,WOOD,.012f)
             block(side*.544f,.046f,-.028f,.19f,.09f,.41f,SLATE,.013f)
@@ -141,21 +179,6 @@ internal object GalleryWorkshop {
                 strut(elbow,elbow+Point(0f,.018f,0f),.009f,.010f,BRONZE)
             }
             block(x,.842f,.010f,.095f,.035f,.014f,BRONZE)
-        }
-    }
-    /** Front apron applique includes raised metalwork and a repeatable, visibly different motif. */
-    fun enamelBand(width:Float,height:Float,style:ForgeAppearance)=FurnitureGeometry().apply{
-        block(0f,0f,0f,width,height,.007f,style.secondary,.0018f)
-        block(0f,0f,.005f,width-.014f,height-.008f,.004f,style.body,.0014f)
-        for(s in listOf(-1,1))block(0f,s*(height/2-.002f),.006f,width,.004f,.003f,style.trim,.0005f)
-        val repeat=maxOf(3,(width/(height*1.6f)).toInt())
-        for(i in 0 until repeat){
-            val x=width*((i+.5f)/repeat-.5f)
-            val dx=minOf(height*.34f,width/repeat*.30f);val dy=height*.24f;val z=.0088f
-            fun stroke(x0:Float,y0:Float,x1:Float,y1:Float)=strut(Point(x+x0,y0,z),Point(x+x1,y1,z),.0035f,.0025f,style.trim,.0004f)
-            stroke(-dx,0f,0f,dy);stroke(0f,dy,dx,0f)
-            if(style.shape==2){stroke(dx,0f,0f,-dy);stroke(0f,-dy,-dx,0f)}
-            block(x,if(style.shape==1)-dy*.43f else 0f,z+.001f,.005f,.005f,.003f,style.glow)
         }
     }
 }

@@ -8,6 +8,55 @@ import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/** The cast face and input share this horizontal plane, measured from the bench origin. */
+internal object AnvilDeck {
+    const val SCALE_X=3.30f
+    const val SCALE_Y=1.85f
+    const val SCALE_Z=3.35f
+    const val CAST_TOP=.0985f
+    const val CAST_X=-.005f
+    const val CAST_HALF_X=.0858f
+    const val CAST_HALF_Z=.0420f
+    const val Y=CAST_TOP*SCALE_Y
+    const val HALF_X=CAST_HALF_X*SCALE_X
+    const val HALF_Z=CAST_HALF_Z*SCALE_Z
+
+    fun covers(p:Point,margin:Float=0f):Boolean {
+        val x=abs(p.x-anvilTarget.x-CAST_X*SCALE_X)
+        val z=abs(p.z-anvilTarget.z)
+        // The rounded casting corners meet the two straight sides 11 mm before the ends.
+        val corner=.011f
+        val dx=(x-HALF_X-margin+corner).coerceAtLeast(0f)
+        val dz=(z-HALF_Z-margin+corner).coerceAtLeast(0f)
+        return dx*dx+dz*dz<=corner*corner
+    }
+    fun dropPoint(point:Point)=covers(point,.022f) && point.y-Y in -.035f.. .265f
+
+    fun intersect(ray:Aim):Point?{
+        // The carried ore has volume. A seated horizontal aim can catch the rim as well as the top.
+        var start=.001f
+        var end=4.5f
+        fun clip(origin:Float,direction:Float,low:Float,high:Float):Boolean {
+            if(abs(direction)<.00001f)return origin in low..high
+            val a=(low-origin)/direction
+            val b=(high-origin)/direction
+            start=maxOf(start,minOf(a,b))
+            end=minOf(end,maxOf(a,b))
+            return start<=end
+        }
+        val x=anvilTarget.x+CAST_X*SCALE_X
+        val z=anvilTarget.z
+        if(!clip(ray.origin.y,ray.forward.y,Y-.022f,Y+.035f) ||
+            !clip(ray.origin.x,ray.forward.x,x-HALF_X,x+HALF_X) ||
+            !clip(ray.origin.z,ray.forward.z,z-HALF_Z,z+HALF_Z))return null
+        val first=ray.origin+ray.forward*start
+        if(covers(first))return first
+        val flatSpeed=sqrt(ray.forward.x*ray.forward.x+ray.forward.z*ray.forward.z)
+        if(flatSpeed<.001f)return null
+        return (ray.origin+ray.forward*minOf((start+end)*.5f,start+.016f/flatSpeed)).takeIf{covers(it)}
+    }
+}
+
 /** Visual castings in the original anvil and blade-fitting frames. */
 internal object ForgeAnvilGeometry {
     private const val CAST = 0x485561
@@ -105,7 +154,7 @@ internal object ForgeAnvilGeometry {
     }
 
     fun casting()=FurnitureGeometry().apply {
-        // The final bearing plane is the original .0985. At station scale the blade underside clears it by .175 mm.
+        // The bearing plane determines the resting height of the workpiece and the ore drop target.
         shell(sweepWaist(listOf(
             slab(.0023f,-.001f,.071f,.041f,.011f,BLUE_IRON),
             slab(.0044f,-.001f,.075f,.044f,.011f,CAST),
@@ -123,7 +172,7 @@ internal object ForgeAnvilGeometry {
             slab(.0842f,-.005f,.0870f,.0425f,.0038f,BLUE_IRON),
             slab(.0894f,-.005f,.0875f,.0435f,.0032f,GROUND),
             slab(.0966f,-.005f,.0875f,.0435f,.0032f,GROUND),
-            slab(.0985f,-.005f,.0858f,.0420f,.0033f,BLUE_IRON)
+            slab(AnvilDeck.CAST_TOP,AnvilDeck.CAST_X,AnvilDeck.CAST_HALF_X,AnvilDeck.CAST_HALF_Z,.0033f,BLUE_IRON)
         )))
         // Forged pads extend from the lower casting and land on the existing bedding.
         for(sx in listOf(-1,1))for(sz in listOf(-1,1)){

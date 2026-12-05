@@ -7,6 +7,7 @@ internal data class HammerImpact(val point:Point,val centered:Boolean)
 
 /** The blade model, visible target and hit plane all use this one placement in bench metres. */
 internal data class BladeSpot(val center:Point,val lift:Float=0f,val shape:Int=-1) {
+    val contact get()=center.copy(y=center.y-MARKER_CLEARANCE)
     fun contains(point:Point):Boolean = withinRadius(point,RADIUS)
 
     private fun withinRadius(point:Point,r:Float):Boolean {
@@ -15,18 +16,19 @@ internal data class BladeSpot(val center:Point,val lift:Float=0f,val shape:Int=-
         return x*x+z*z<=r*r
     }
 
-    fun gazed(ray:Aim):Boolean {
+    fun gazed(ray:Aim,radiusScale:Float=1f):Boolean {
         if(ray.forward.y>=-.035f) return false
         val distance=(center.y-ray.origin.y)/ray.forward.y
-        return distance in 0f..2.25f && withinRadius(ray.origin+ray.forward*distance,GAZE_RADIUS)
+        return distance in 0f..2.25f && withinRadius(ray.origin+ray.forward*distance,GAZE_RADIUS*radiusScale)
     }
 
     companion object {
         const val RADIUS=.018f
+        private const val MARKER_CLEARANCE=.0012f
         const val GAZE_RADIUS=(RADIUS+.006f)*GAZE_RADIUS_MULTIPLIER
         const val YAW_DEGREES=18f
         val scale=Point(2.10f,1.40f,1.85f)
-        val base=Point(.061f,.188f,0f)
+        val base=Point(.061f,AnvilDeck.Y+.004f,0f)
         private val yaw=Math.toRadians(YAW_DEGREES.toDouble())
         private val c=cos(yaw).toFloat()
         private val s=sin(yaw).toFloat()
@@ -73,19 +75,22 @@ internal data class BladeSpot(val center:Point,val lift:Float=0f,val shape:Int=-
         }
         fun from(state:ForgeSceneState,lift:Float=0f):BladeSpot? {
             if(!state.active || !state.precisionOn || state.dragon || state.materialMode) return null
-            val x=-.076f+.101f*state.spotT.coerceIn(0f,1f)
+            return onBlade(state,state.spotT,lift)
+        }
+        fun onBlade(state:ForgeSceneState,t:Float,lift:Float):BladeSpot {
+            val x=(-.179f+.252f*t.coerceIn(0f,1f))/scale.x
             val shape=state.contactShape
             val mesh=GallerySword.surfaces.getOrNull(shape)
             if(mesh!=null){
                 val p=mesh.topPoint(x*scale.x)
                 return BladeSpot(Point(anvilTarget.x+base.x+c*p.x+s*p.z,
-                    base.y+lift+p.y+.0012f,anvilTarget.z+base.z-s*p.x+c*p.z),lift,shape)
+                    base.y+lift+p.y+MARKER_CLEARANCE,anvilTarget.z+base.z-s*p.x+c*p.z),lift,shape)
             }
             // Raised ridge runs from (-.098, .004) to (.045, .007) in blade-local coordinates.
             val ridge=(.004f+(x+.098f)*(.003f/.143f))*scale.y
             val station=anvilTarget
             return BladeSpot(Point(station.x+base.x+cos(yaw).toFloat()*x*scale.x,
-                base.y+lift+ridge+.0012f,station.z+base.z-sin(yaw).toFloat()*x*scale.x),lift)
+                base.y+lift+ridge+MARKER_CLEARANCE,station.z+base.z-sin(yaw).toFloat()*x*scale.x),lift)
         }
     }
 }

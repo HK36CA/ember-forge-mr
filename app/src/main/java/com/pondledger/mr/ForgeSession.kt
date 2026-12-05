@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
 import com.pondledger.mr.platform.EYE_PERMISSION
 import com.pondledger.mr.platform.EyePermissionActivity
 
-enum class Page { HOME, TABLE, PAUSE, DEVICES, GUIDE, BOOK, REPLACE, WORKSHOP, SHOP, COLLECTION, INHERIT }
+enum class Page { HOME, TABLE, PAUSE, DEVICES, GUIDE, BOOK, REPLACE, WORKSHOP, SHOP, COLLECTION, INHERIT, ACHIEVEMENTS }
 
 class ForgeSession(private val context: Context) : AutoCloseable {
     private val prefs = context.getSharedPreferences("ember_forge_v1", Context.MODE_PRIVATE)
@@ -51,6 +51,10 @@ class ForgeSession(private val context: Context) : AutoCloseable {
     val inheritanceSource get() = account.sourceSlot
     val availableInheritance get() = account.relicPool
     val record get() = account.record
+    var achievementNotices by mutableStateOf(emptyList<ForgeAchievement>()); private set
+    fun acknowledgeAchievement(badge: ForgeAchievement) {
+        if (achievementNotices.firstOrNull() == badge) achievementNotices = achievementNotices.drop(1)
+    }
     var immersive by mutableStateOf(prefs.getBoolean("immersive",false)); private set
     fun toggleImmersive() {
         immersive = !immersive
@@ -62,6 +66,13 @@ class ForgeSession(private val context: Context) : AutoCloseable {
 
     init {
         audio?.setEnabled(sound)
+        val restored = slots.filterNotNull().fold(account.recordAchievements(null, inventoryChanged = true)) { a, g ->
+            a.recordAchievements(g)
+        }
+        if (restored != account) {
+            account = restored
+            save.writeAccount(restored)
+        }
         syncEquippedHammer()
     }
     private fun syncEquippedHammer() {
@@ -188,17 +199,20 @@ class ForgeSession(private val context: Context) : AutoCloseable {
         commit(ForgeGame.start(contractChoice,inherited = verified.selectedRelics,
             hammerVariant = verified.equippedSkin(SkinSlot.HAMMER).variant),EmberCue.DAY,wallet = verified)
     }
-    private fun commit(next: ForgeGame, cue: EmberCue? = null, source:WorkSound=WorkSound.MENU, oreIndex:Int=-1, wallet:ForgeAccount=account) {
+    private fun commit(next: ForgeGame, cue: EmberCue? = null, source:WorkSound=WorkSound.MENU, oreIndex:Int=-1,
+                       wallet:ForgeAccount=account, deed:ForgeAchievement?=null) {
         val old = game
         if (old == next && wallet == account) return
         if(old?.phase==Phase.FORGE && old.isFrenzy && (next.phase!=Phase.FORGE || !next.isFrenzy))audio?.stopFrenzy()
         if (old?.phase != next.phase) { selected = -1; spotLocked = false }
         game = next
         slots = slots.toMutableList().also { it[activeSlot] = next }
-        val nextAccount = wallet.remember(next).let { a ->
+        val inventoryChanged = wallet.collection !== account.collection || wallet.ownedSkins !== account.ownedSkins
+        val nextAccount = wallet.remember(next).recordAchievements(next, deed, inventoryChanged).let { a ->
             if (a.sourceSlot == activeSlot) a.inheritanceFrom(activeSlot,next) else a
         }
         if (nextAccount != account) {
+            showNewAchievements(nextAccount)
             account = nextAccount
             save.writeBoth(next, nextAccount)
         } else save.write(next)
@@ -215,14 +229,14 @@ class ForgeSession(private val context: Context) : AutoCloseable {
     fun grab(index: Int) { if (page == Page.TABLE) game?.let { commit(it.grab(index),EmberCue.PICK,WorkSound.TRAY,index) } }
     fun drop() { if (page == Page.TABLE) game?.let { commit(it.drop(),EmberCue.PICK,WorkSound.TRAY,it.held) } }
     fun place() { if (page == Page.TABLE) game?.let { commit(it.place(), EmberCue.HOLD,WorkSound.ANVIL) } }
-    fun strike(precise: Boolean):Boolean {
+    fun strike(precise: Boolean, eyeHammer: Boolean = false):Boolean {
         val g = game ?: return false
         if (page != Page.TABLE || g.phase != Phase.FORGE) return false
         val now = SystemClock.elapsedRealtime()
         if (now - lastStrikeAt < ForgeCadence.MIN_STRIKE_MS) return false
         lastStrikeAt = now
         spotLocked = false
-        val next = g.strike(precise)
+        val next = g.strike(precise,eyeHammer)
         val cue = when {
             next.blanks < g.blanks -> EmberCue.BREAK
             next.value < g.value -> EmberCue.DAMAGE
@@ -230,7 +244,7 @@ class ForgeSession(private val context: Context) : AutoCloseable {
             next.value == g.value -> EmberCue.HOLD
             else -> EmberCue.STRIKE
         }
-        commit(next, cue,WorkSound.ANVIL)
+        commit(next, cue,WorkSound.ANVIL,deed = ForgeAchievement.EYE_HAMMER.takeIf { precise && eyeHammer })
         val ignited=!g.isFrenzy && next.isFrenzy
         if(ignited && sound)audio?.play(EmberCue.FRENZY,WorkSound.ANVIL)
         return ignited
@@ -262,7 +276,8 @@ class ForgeSession(private val context: Context) : AutoCloseable {
         if (page != Page.TABLE || before.phase != Phase.DUSK) return
         val result = ForgeLedger(before,account).bell()
         commit(result.game, when (result.game.phase) { Phase.LOST -> EmberCue.LOSE; Phase.WON -> EmberCue.WIN; else -> EmberCue.DAY },
-            WorkSound.BELL, wallet = result.account)
+            WorkSound.BELL, wallet = result.account,
+            deed = ForgeAchievement.EXACT.takeIf { before.tribute == before.quota })
     }
     fun sellBlade() = disposeBlade(sell = true)
     fun collectBlade() = disposeBlade(sell = false)
@@ -271,7 +286,13 @@ class ForgeSession(private val context: Context) : AutoCloseable {
         if (page != Page.TABLE || before.phase != Phase.FORGE) return
         val ledger = ForgeLedger(before,account)
         val result = if (sell) ledger.sell() else ledger.collect()
-        commit(result.game, EmberCue.BANK, WorkSound.TRIBUTE, wallet = result.account)
+        if (result == ledger) return
+        commit(result.game, EmberCue.BANK, WorkSound.TRIBUTE, wallet = result.account,
+            deed = ForgeAchievement.FIRST_SIGHT.takeIf { !sell && before.strikes == 1 })
+    }
+    private fun showNewAchievements(next: ForgeAccount) {
+        val fresh = next.achievements - account.achievements
+        if (fresh.isNotEmpty()) achievementNotices = achievementNotices + fresh
     }
     private fun updateAccount(next: ForgeAccount) {
         if (next == account) return
@@ -279,14 +300,18 @@ class ForgeSession(private val context: Context) : AutoCloseable {
         if (current != null && current.hammerVariant != next.equippedSkin(SkinSlot.HAMMER).variant) {
             commit(current.copy(hammerVariant = next.equippedSkin(SkinSlot.HAMMER).variant), wallet = next)
         } else {
-            account = next
-            save.writeAccount(next)
+            val updated = next.recordAchievements(current, inventoryChanged =
+                next.ownedSkins !== account.ownedSkins || next.collection !== account.collection)
+            showNewAchievements(updated)
+            account = updated
+            save.writeAccount(updated)
         }
     }
     fun clearInheritance(relic: Relic) = updateAccount(account.clearInheritance(relic))
     fun changeInheritance(relic: Relic, delta: Int) = updateAccount(account.changeInheritance(relic,delta))
     fun buySkin(id: String) = updateAccount(account.buy(id))
     fun equipSkin(id: String) = updateAccount(account.equip(id))
+    fun equipWorkshopSet(variant: Int) = updateAccount(account.equipWorkshopSet(variant))
     fun buyAndEquipSkin(id: String) = updateAccount(account.buy(id).equip(id))
     fun displaySword(id: String?) {
         if (id == null || account.collection.any { it.id == id }) updateAccount(account.copy(displaySwordId = id))

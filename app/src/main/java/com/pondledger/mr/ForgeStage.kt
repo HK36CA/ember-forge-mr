@@ -64,7 +64,9 @@ data class ForgeSceneState(
     val immersive:Boolean=false,
     val displayFocus:Int=-1,
     val bladeStrikes:Int=0,
-    val hasWorkpiece:Boolean=false
+    val hasWorkpiece:Boolean=false,
+    val gazeDwellPercent:Int=100,
+    val gazeRadiusScale:Float=1f
 ){
     internal val bladeStage get()=BladeStage.fromStrikes(bladeStrikes)
     internal val contactShape get()=bladeLook?.let{GallerySword.surfaceId(bladeStage,it.appearance.shape)} ?: -1
@@ -94,6 +96,7 @@ internal class StageBinding {
     var refocusCheck=false
     var unlocatedRoom:RoomReference?=null
     var panelScale=1f
+    var heatScale=1f
     var menuDistance=defaultMenuDistance
     private var controlsRatio=.66f
     fun controlsWidth(boardW:Float)=boardW*controlsRatio
@@ -122,8 +125,8 @@ internal class StageBinding {
         heatLabel?.takeIf{it.valid}?.let{p->
             p.enabled=hot && kind==1
             if(hot && kind==1){
-                val anchor=frames.bench.world(anvilTarget+Point(0f,.270f,-.225f))
-                position(p,BenchPlacement(anchor,frames.bench.yaw))
+                val anchor=frames.bench.world(Point(anvilTarget.x,AnvilDeck.Y-.077f,anvilTarget.z+.238f))
+                position(p,BenchPlacement(anchor,frames.bench.yaw),heatScale/panelScale,-.49f)
             }
         }
     }
@@ -140,10 +143,13 @@ internal class StageBinding {
         val p=r.origin+r.forward*t
         return kotlin.math.abs(p.x)<controlsWidth(w)*.5f && kotlin.math.abs(p.y)<controlsHeight(h)*.5f
     }
-    private fun position(entity:Entity,at:BenchPlacement,ratio:Float=1f) {
+    private fun position(entity:Entity,at:BenchPlacement,ratio:Float=1f,pitch:Float=0f) {
         val half=at.yaw*.5f
         val s=panelScale*ratio
-        val world=Transform(at.center.vector(),Quat(0f,sin(half),0f,cos(half)),Vector3(s,s,s))
+        val cp=cos(pitch*.5f)
+        val sp=sin(pitch*.5f)
+        val orientation=Quat(cos(half)*sp,sin(half)*cp,-sin(half)*sp,cos(half)*cp)
+        val world=Transform(at.center.vector(),orientation,Vector3(s,s,s))
         entity.components.set(TransformComponent(entity.getParent()?.convertTransformFrom(world,null) ?: world))
     }
 }
@@ -165,7 +171,7 @@ internal fun ForgeStage(
     onDrop:()->Unit={},
     onEyeReport:(EyeReport)->Unit={},
     onRoomRelocated:()->Unit={},
-    onStrike:(Boolean)->Boolean,
+    onStrike:(Boolean,Boolean)->Boolean,
     onSpotLock:(Boolean)->Unit={},
     panelWidth:Int=820,
     panelHeight:Int=420,
@@ -176,7 +182,7 @@ internal fun ForgeStage(
     var renderNotice by remember { mutableStateOf("") }
     val scope=rememberCoroutineScope()
     val attachmentSize=panelSize(panelWidth.dp,panelHeight.dp)
-    val heatSize=panelSize(225.dp,52.dp)
+    val heatSize=panelSize(FRENZY_SIGN_WIDTH.dp,FRENZY_SIGN_HEIGHT.dp)
     val latest by rememberUpdatedState(state)
     val action by rememberUpdatedState(onAction)
     val focus by rememberUpdatedState(onFocus)
@@ -195,6 +201,7 @@ internal fun ForgeStage(
     val focused by LocalSpatialContainerStateManager.current.isFocused
     val haptic=LocalHandControllerHaptic.current
     val converter=LocalPhysicalLengthConverter.current
+    val heatScale=.365f/converter.dpToLength(FRENZY_SIGN_WIDTH.dp,LengthUnit.Meters).toFloat()
     val rawWidth=converter.dpToLength(panelWidth.dp,LengthUnit.Meters).toFloat()
     val rawHeight=converter.dpToLength(panelHeight.dp,LengthUnit.Meters).toFloat()
     val scale=minOf(1f,.82f/rawWidth,.40f/rawHeight)
@@ -362,7 +369,7 @@ internal fun ForgeStage(
                                 models.showHammer(binding.picking.hammerPose,echo)
                                 if(models.hammerUnavailable || (echo!=null && models.echoUnavailable))return@hit
                                 binding.picking.lastImpactPoint?.let { models.impactAt(it,event.precise) }
-                                ignited=strike(event.precise)
+                                ignited=strike(event.precise,event.eyeHammer)
                             } else action(event.station)
                             ForgeInputAction.Grab->grab(event.station)
                             ForgeInputAction.Place->place()
@@ -376,7 +383,7 @@ internal fun ForgeStage(
                             }
                             haptic.feedback(pulse,if(event.source==0)HandController.Left else HandController.Right)
                         }
-                    },models::heldPosition,spot,binding.frames,reading.sampledAt)
+                    },models::heldPosition,spot,binding.frames,reading.sampledAt,models.bladeLift)
                 }else if(workshop.editing || binding.recall.consuming){
                     binding.picking.reset()
                 }
@@ -402,6 +409,7 @@ internal fun ForgeStage(
         binding.models=null
     }}
     fun bind(add:(Entity)->Unit,entity:Entity?,ghost:Entity?,heat:Entity?){
+        if(binding.heatScale!=heatScale){binding.heatScale=heatScale;binding.dirty=true}
         if(binding.models==null && binding.buildTries<3 && SystemClock.elapsedRealtime()>=binding.nextBuildAt){
             binding.buildTries++
             val model=ForgeModels(Entity())

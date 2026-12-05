@@ -8,6 +8,40 @@ class ForgeEconomySmoke {
     private val huge = BigInteger.TEN.pow(88) + 123456789.toBigInteger()
     private fun sword() = ForgeGame.start(3,19).takeRelic(0).grab(0).place().copy(value = huge)
 
+    @Test fun newRelicsApplyOnTheAdvertisedActions() {
+        val levels=Relic.entries.map { if (it.ordinal >= Relic.LENS.ordinal) 2 else 0 }
+        val blade=sword().copy(relics=levels,strikes=2,charge=0,value=100.toBigInteger(),rng=0)
+        assertEquals(70,blade.gazeDwellPercent)
+        assertEquals(1.24f,blade.gazeRadiusScale,.0001f)
+        assertEquals(85.toBigInteger(),blade.projectedValue(Mark.DENT,false))
+        assertEquals(4,blade.strike(true).charge)
+        assertEquals(6,blade.strike(true,true).charge)
+        assertEquals(2,blade.copy(strikes=0).strike(true).charge)
+        for (seed in 0L..45L) {
+            val shelf=ForgeGame.start(3,seed).shelf
+            assertTrue(shelf.any { !Relic.entries[it].needsEyes })
+            assertEquals(3,shelf.distinct().size)
+        }
+    }
+
+    @Test fun achievementsSurviveNewContractsAndRequireEvidence() {
+        val blank = sword()
+        val fresh = ForgeAccount()
+        assertTrue(fresh.recordAchievements(blank).achievements.isEmpty())
+        val six = blank.copy(strikes=6, totalStrikes=6, bladePrecisionHits=6, precisionHits=6)
+        val forged = fresh.recordAchievements(six)
+        assertTrue(ForgeAchievement.FINISHED in forged.achievements)
+        assertTrue(ForgeAchievement.SIX_TRUE in forged.achievements)
+        assertFalse(ForgeAchievement.EYE_HAMMER in forged.achievements)
+        assertFalse(ForgeAchievement.SIX_TRUE in fresh.recordAchievements(six.copy(bladePrecisionHits=5)).achievements)
+        assertFalse(ForgeAchievement.FINISHED in fresh.recordAchievements(six.copy(phase=Phase.DUSK, blanks=0)).achievements)
+        assertSame(forged, forged.recordAchievements(ForgeGame.start(3,21)))
+        val museum = ForgeLedger(six,forged).collect().account.recordAchievements(null,inventoryChanged=true)
+        assertTrue(ForgeAchievement.COLLECTOR in museum.achievements)
+        assertFalse(ForgeAchievement.FIRST_SIGHT in museum.achievements)
+        assertTrue(ForgeAchievement.EXACT in museum.recordAchievements(null,ForgeAchievement.EXACT).achievements)
+    }
+
     @Test fun largeAmountsAndDispositionAreConserved() {
         val blade = sword()
         val initial = ForgeLedger(blade,ForgeAccount())
@@ -69,5 +103,15 @@ class ForgeEconomySmoke {
         val tuned=ordinary.copy(hammerVariant=skin.variant)
         assertTrue(tuned.projectedValue(Mark.RISE,true)>ordinary.projectedValue(Mark.RISE,true))
         assertTrue(tuned.lot.weights[Mark.DENT.ordinal]<ordinary.lot.weights[Mark.DENT.ordinal])
+        val partOwned = purchased.equip(skin.id).buy("bench-1")
+        val missingCost = ForgeSkin.catalog.filter { it.slot != SkinSlot.HAMMER && it.slot != SkinSlot.BENCH && it.variant == 1 }
+            .fold(BigInteger.ZERO) { sum, item -> sum + item.price }
+        assertEquals(missingCost, partOwned.workshopSetPrice(1))
+        val coordinated = partOwned.equipWorkshopSet(1)
+        assertEquals(partOwned.coins - missingCost, coordinated.coins)
+        assertTrue(SkinSlot.entries.filter { it != SkinSlot.HAMMER }.all { coordinated.equippedSkin(it).variant == 1 })
+        assertEquals(skin, coordinated.equippedSkin(SkinSlot.HAMMER))
+        assertSame(coordinated,coordinated.equipWorkshopSet(1))
+        assertEquals(ForgeAccount(),ForgeAccount().equipWorkshopSet(1))
     }
 }

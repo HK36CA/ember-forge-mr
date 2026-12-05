@@ -123,12 +123,12 @@ internal fun FrenzySignal(remainingMs:Int, durationMs:Int, compact:Boolean, type
     val bed=ForgeSwatch.FrenzyInk.color
     // These are physical sign letters. The compact attachment has a fixed size in the scene.
     val density=LocalDensity.current
-    val titleSize=with(density){(if(compact)27 else 30).dp.toSp()}
-    val timeSize=with(density){(if(compact)25 else 32).dp.toSp()}
-    val fine=with(density){(if(compact)13 else 15).dp.toSp()}
-    val titleLine=with(density){(if(compact)33 else 37).dp.toSp()}
-    val timeLine=with(density){(if(compact)33 else 38).dp.toSp()}
-    val fineLine=with(density){18.dp.toSp()}
+    val titleSize=with(density){(if(compact)52 else 30).dp.toSp()}
+    val timeSize=with(density){(if(compact)46 else 32).dp.toSp()}
+    val fine=with(density){(if(compact)22 else 15).dp.toSp()}
+    val titleLine=with(density){(if(compact)66 else 37).dp.toSp()}
+    val timeLine=with(density){(if(compact)62 else 38).dp.toSp()}
+    val fineLine=with(density){(if(compact)32 else 18).dp.toSp()}
     val titleType=remember(type,titleSize,titleLine) { type.copy(fontSize=titleSize,lineHeight=titleLine,fontWeight=FontWeight.Black) }
     val timeType=remember(type,timeSize,timeLine) { type.copy(fontSize=timeSize,lineHeight=timeLine,fontWeight=FontWeight.Bold,fontFamily=FontFamily.Monospace) }
 
@@ -147,7 +147,7 @@ internal fun FrenzySignal(remainingMs:Int, durationMs:Int, compact:Boolean, type
         val end=size.width-start
         val gap=2.dp.toPx()
         val slant=1.4.dp.toPx()
-        val top=size.height-(if(compact)9 else 10).dp.toPx()
+        val top=size.height-(if(compact)14 else 10).dp.toPx()
         val bottom=size.height-5.dp.toPx()
         val segment=(end-start-gap*9f)/10f
         fun tick(x:Float,amount:Float,color:Color) {
@@ -178,8 +178,8 @@ internal fun FrenzySignal(remainingMs:Int, durationMs:Int, compact:Boolean, type
         if (pulse > 0f) drawCircle(urgentInk.copy(alpha=.65f*pulse), (1.8f + pulse*.9f).dp.toPx(),
             Offset(tip.coerceIn(start,end), top))
     }) {
-        Row(Modifier.fillMaxSize().padding(start=(if(compact)13 else 17).dp,end=(if(compact)12 else 16).dp,
-            bottom=(if(compact)7 else 9).dp),verticalAlignment=Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().padding(start=(if(compact)21 else 17).dp,end=(if(compact)20 else 16).dp,
+            bottom=(if(compact)11 else 9).dp),verticalAlignment=Alignment.CenterVertically) {
             Row(Modifier.graphicsLayer { scaleX=1f+.045f*launch;scaleY=scaleX },
                 horizontalArrangement = Arrangement.spacedBy(1.4.dp)) {
                 "狂热入神".forEachIndexed { i, character ->

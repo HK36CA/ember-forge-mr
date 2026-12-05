@@ -57,7 +57,7 @@ class ForgeSave(private val prefs: SharedPreferences) {
         private fun JSONObject.ints(k: String, fallback: List<Int> = emptyList()) =
             optJSONArray(k)?.let { a -> List(a.length()) { a.getInt(it) } } ?: fallback
         private fun counts(j: JSONObject, key: String) = j.ints(key).let { ns ->
-            List(Relic.entries.size) { (ns.getOrNull(it) ?: 0).coerceIn(0,5) }
+            List(Relic.entries.size) { (ns.getOrNull(it) ?: 0).coerceIn(0,minOf(5,Relic.entries[it].limit)) }
         }
 
         internal fun encodeGame(g: ForgeGame) = JSONObject().apply {
@@ -79,8 +79,9 @@ class ForgeSave(private val prefs: SharedPreferences) {
         internal fun decodeGame(text: String): ForgeGame {
             val j = JSONObject(protectLegacyAmounts(text))
             require(j.getInt("version") in 1..2)
-            val inventory = j.ints("relics"); val shelf = j.ints("shelf")
-            require(inventory.size == Relic.entries.size && shelf.size == 3 && shelf.all { it in Relic.entries.indices })
+            val savedInventory = j.ints("relics"); val shelf = j.ints("shelf")
+            require(savedInventory.size in listOf(8, Relic.entries.size) && shelf.size == 3 && shelf.all { it in savedInventory.indices })
+            val inventory = Relic.entries.map { (savedInventory.getOrNull(it.ordinal) ?: 0).coerceIn(0,it.limit) }
             val rng = j.getString("rng").toLong(); val day = j.getInt("day")
             val phase = Phase.valueOf(j.getString("phase"))
             val game = ForgeGame(days = j.getInt("days"), rng = rng, phase = phase, day = day,
@@ -108,6 +109,7 @@ class ForgeSave(private val prefs: SharedPreferences) {
         internal fun encodeAccount(a: ForgeAccount) = JSONObject().apply {
             put("version",1); put("coins",a.coins.toString()); put("record",a.record.toString())
             put("skins",JSONArray(a.ownedSkins.toList()))
+            put("achievements", JSONArray(a.achievements.map { it.name }))
             put("equipped",JSONObject().apply { a.equipped.forEach { (slot,id) -> put(slot.name,id) } })
             put("selected",JSONArray(a.selectedRelics)); a.sourceSlot?.let { put("sourceSlot",it) }
             a.displaySwordId?.let { put("display",it) }
@@ -139,8 +141,11 @@ class ForgeSave(private val prefs: SharedPreferences) {
             val source = j.optInt("sourceSlot",-1).takeIf { it in 0..2 }
             var budget = if (source == null) 0 else 5
             val selected = counts(j,"selected").map { n -> minOf(n,budget).also { budget -= it } }
+            val badges = j.optJSONArray("achievements") ?: JSONArray()
+            val names = (0 until badges.length()).map { badges.optString(it) }.toSet()
             return ForgeAccount(j.money("coins"),j.money("record"),collection,owned,equipped,defaults.relicPool,selected,
-                j.optString("display","").takeIf { id -> collection.any { it.id == id } },source)
+                j.optString("display","").takeIf { id -> collection.any { it.id == id } },source,
+                ForgeAchievement.entries.filterTo(mutableSetOf()) { it.name in names })
         }
     }
 }

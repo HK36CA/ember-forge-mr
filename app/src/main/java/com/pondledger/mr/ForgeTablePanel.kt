@@ -79,8 +79,15 @@ fun ForgeTablePanel(s: ForgeSession, g: ForgeGame) {
     ) {
         TableRow {
             val date = if (g.endless) "无尽 · 第 ${g.day} 日" else "第 ${g.day} / ${g.days} 日"
+            val badge = s.achievementNotices.firstOrNull()
+            LaunchedEffect(badge) {
+                if (badge != null) {
+                    delay(2600)
+                    s.acknowledgeAchievement(badge)
+                }
+            }
             Column(modifier = Modifier.weight(1f)) {
-                TableText(date, 19, ForgeSwatch.LedgerHotBrass.color, true)
+                TableText(badge?.let { "成就点亮 · ${it.title}" } ?: date, 19, ForgeSwatch.LedgerHotBrass.color, true)
                 TableText("贡盘 ${compactPoints(g.tribute)} / ${compactPoints(g.quota)}    余胚 ${g.blanks}    龙怒 ${g.anger}/3", 16, ForgeSwatch.LedgerCoolAsh.color)
             }
             if (g.phase == Phase.FORGE && s.assistedSwing) {
@@ -185,9 +192,13 @@ private fun MaterialChoice(s: ForgeSession, g: ForgeGame) {
     TableText(g.last, 15, ForgeSwatch.LedgerCoolAsh.color)
 }
 
+internal const val FRENZY_SIGN_WIDTH=420
+internal const val FRENZY_SIGN_HEIGHT=96
+
 @Composable
 internal fun AnvilFrenzy(remainingMs: Int, durationMs: Int) {
-    FrenzySignal(remainingMs, durationMs, true, PicoTheme.typography.bodyLarge, Modifier.size(225.dp,52.dp))
+    FrenzySignal(remainingMs,durationMs,true,PicoTheme.typography.bodyLarge,
+        Modifier.size(FRENZY_SIGN_WIDTH.dp,FRENZY_SIGN_HEIGHT.dp))
 }
 
 @Composable

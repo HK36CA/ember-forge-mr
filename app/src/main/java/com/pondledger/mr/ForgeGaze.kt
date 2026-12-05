@@ -197,14 +197,15 @@ internal class GazeDwell {
     private var since = 0L
     private var last = 0L
     val locked get() = target >= 0 && steps == 8
-    fun update(id: Int?, now: Long, eyeSampleAt: Long) {
+    fun update(id: Int?, now: Long, eyeSampleAt: Long, durationPercent: Int = 100) {
         val next = id ?: -1
         if (next != target || now-last > 260L) since = now
         target = next
         last = now
         // A cached ray can stay visible for 160 ms. Repainting one sample must never lock a blade target.
-        val elapsed = (if (next == BLADE_GAZE) eyeSampleAt else now) - since
-        val duration = if (next == BLADE_GAZE) BLADE_DWELL_MS else WORKSHOP_DWELL_MS
+        val elapsed = eyeSampleAt - since
+        val baseDuration = if (next == BLADE_GAZE) BLADE_DWELL_MS else WORKSHOP_DWELL_MS
+        val duration = (baseDuration * durationPercent + 99) / 100
         steps = if (next < 0) 0 else (elapsed.coerceIn(0L,duration)*8L / duration).toInt()
     }
     fun reset() { target = -1; steps = 0; last = 0L }

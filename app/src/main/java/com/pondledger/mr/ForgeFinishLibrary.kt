@@ -41,7 +41,7 @@ internal class ForgeFinishLibrary : AutoCloseable {
     fun bindAlbedo(finish:ForgeFinish,material:PhysicallyBasedMaterial) {
         if(closed || !material.valid)return
         val resources=loaded[finish]
-        if(resources!=null){material.setBaseColorTexture(resources.albedo);return}
+        if(resources!=null){applyMap(finish,material,resources.albedo);return}
         request(finish)
         if(finish in waiting)customMaterials.getOrPut(finish){mutableListOf()}.add(material)
     }
@@ -50,6 +50,11 @@ internal class ForgeFinishLibrary : AutoCloseable {
         if(!attempted.add(finish))return
         waiting[finish]=mutableListOf()
         requests.trySend(finish)
+    }
+
+    private fun applyMap(finish:ForgeFinish,material:PhysicallyBasedMaterial,map:TextureResource){
+        material.setBaseColorTexture(map)
+        if(finish==ForgeFinish.BILLET_HEAT)material.setEmissiveTexture(map)
     }
 
     private fun applyMaterial(entity:Entity,material:PhysicallyBasedMaterial) {
@@ -91,7 +96,7 @@ internal class ForgeFinishLibrary : AutoCloseable {
             val pbr=PhysicallyBasedMaterial.create()
             material=pbr
             pbr.setBaseColor(Color4(1f,1f,1f,1f))
-            pbr.setBaseColorTexture(map)
+            applyMap(finish,pbr,map)
             pbr.setMetallic(finish.metallic)
             pbr.setRoughness(finish.roughness)
             if(finish==ForgeFinish.DRAGONCRYSTAL)pbr.setEmissiveColor(Color4(.018f,.06f,.022f,1f))
@@ -103,7 +108,7 @@ internal class ForgeFinishLibrary : AutoCloseable {
             material=null
             waiting[finish]?.forEach{applyMaterial(it,pbr)}
             customMaterials[finish]?.forEach{custom->
-                if(custom.valid)runCatching{custom.setBaseColorTexture(map)}
+                if(custom.valid)runCatching{applyMap(finish,custom,map)}
                     .onFailure{Log.w("EmberForge","Could not bind the blade albedo",it)}
             }
         } catch(e:CancellationException){throw e}

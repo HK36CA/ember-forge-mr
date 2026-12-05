@@ -78,7 +78,8 @@ fun HomeStage() {
             bladeLook = g?.look, bladeStrikes = g?.strikes ?: 0,
             hasWorkpiece = g?.phase == Phase.FORGE || g?.phase == Phase.RELICS,
             displaySwords = exhibited, displayFocus = shelf.focus,
-            workshopSkins = mountedSkins, immersive = session.immersive
+            workshopSkins = mountedSkins, immersive = session.immersive,
+            gazeDwellPercent = g?.gazeDwellPercent ?: 100, gazeRadiusScale = g?.gazeRadiusScale ?: 1f
         ),
         workshop = session.workshop,
         tablePage = session.page == Page.TABLE && g?.phase in listOf(Phase.FORGE,Phase.MATERIAL,Phase.DRAGON),
@@ -140,6 +141,7 @@ private fun ForgePanel(s: ForgeSession, shelf: SwordShelf) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Action("藏剑架") { s.details(Page.COLLECTION) }
                         Action("遗物传承 · ${s.account.selectedRelics.sum()}/5") { s.details(Page.INHERIT) }
+                        Action("成就册") { s.details(Page.ACHIEVEMENTS) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Action("布置工坊", onClick = s::editWorkshop)
@@ -160,6 +162,8 @@ private fun ForgePanel(s: ForgeSession, shelf: SwordShelf) {
             CollectionPanel(s, shelf)
         } else if (s.page == Page.INHERIT) {
             InheritancePanel(s)
+        } else if (s.page == Page.ACHIEVEMENTS) {
+            AchievementPanel(s)
         } else if (s.page == Page.TABLE && s.game != null) {
             Box(Modifier.fillMaxSize().padding(24.dp)) { ForgeTablePanel(s, s.game!!) }
         } else {
@@ -233,6 +237,7 @@ private fun ForgePanel(s: ForgeSession, shelf: SwordShelf) {
                             Action("锤子皮肤商店", true, s::openHammerShop)
                             Action("藏剑架") { s.details(Page.COLLECTION) }
                             Action("遗物传承") { s.details(Page.INHERIT) }
+                            Action("成就册") { s.details(Page.ACHIEVEMENTS) }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Action("布置工坊", onClick = s::editWorkshop)

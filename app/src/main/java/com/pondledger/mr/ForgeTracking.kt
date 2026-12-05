@@ -158,7 +158,8 @@ internal data class Pointer(val ray:Aim?, val joint:Point?, val press:Float?, va
     fun pressure(grabbing:Boolean):Float? = if(grabbing && grip!=null && press!=null)max(grip,press) else press
 }
 internal enum class ForgeInputAction { Use, Grab, Place, Drop }
-internal data class ForgePress(val station:Int,val source:Int,val type:ForgeInputAction=ForgeInputAction.Use,val precise:Boolean=false)
+internal data class ForgePress(val station:Int,val source:Int,val type:ForgeInputAction=ForgeInputAction.Use,
+                              val precise:Boolean=false,val eyeHammer:Boolean=false)
 
 internal class ForgePicking {
     private val armed=BooleanArray(4)
@@ -233,7 +234,8 @@ internal class ForgePicking {
     fun acceptFrame(bench:BenchPlacement,state:ForgeSceneState,now:Long,eye:Aim?,pointers:List<Pointer>,
                     panelWidth:Float,panelHeight:Float,focus:(Int)->Unit,
                     press:(ForgePress)->Unit,heldPosition:(Point?)->Unit,spot:BladeSpot?=BladeSpot.from(state),
-                    frames:WorkshopFrames=WorkshopFrames(bench,WorkshopLayout()),eyeSampleAt:Long=now) {
+                    frames:WorkshopFrames=WorkshopFrames(bench,WorkshopLayout()),eyeSampleAt:Long=now,
+                    workpieceLift:Float=spot?.lift ?: 0f) {
         val panelRequest=seenPanel!=null && seenPanel!=state.panelStrikeSerial
         seenPanel=state.panelStrikeSerial
         if(!state.active){if(previousActive)reset();return}
@@ -249,7 +251,8 @@ internal class ForgePicking {
             blockingDepth+.025f>=(point-localEye.origin).dot(localEye.forward))
         val centers=orePoints ?: if(state.dragon)frames.runeInBench else frames.stationInBench
         val radius=if(state.materialMode).086f else if(state.dragon).085f else .145f
-        val gaze=localEye?.let{gazeTarget(it,centers,radius*GAZE_RADIUS_MULTIPLIER,::canSee)}
+        val eyeRadius=radius*GAZE_RADIUS_MULTIPLIER*(if(orePoints!=null)state.gazeRadiusScale else 1f)
+        val gaze=localEye?.let{gazeTarget(it,centers,eyeRadius,::canSee)}
         fun nearestDirect(pointer:Pointer):Int? {
             val p=pointer.joint?.takeIf{it.valid()}?.let(bench::localPoint) ?:return null
             return centers.indices.minByOrNull{val d=p-centers[it];d.dot(d)}?.takeIf{
@@ -259,15 +262,17 @@ internal class ForgePicking {
         val near=if(gaze!=null && orePoints!=null)pointers.firstNotNullOfOrNull(::nearestDirect) else null
         val sight=when {
             state.heldMaterial>=0 -> null
-            localEye!=null && spot!=null && canSee(spot.center) && spot.gazed(localEye) -> BLADE_GAZE
+            localEye!=null && spot!=null && canSee(spot.center) && spot.gazed(localEye,state.gazeRadiusScale) -> BLADE_GAZE
             near==null || near==gaze -> gaze
             else -> null
         }
         val key=spot?.let{state.strikeSerial to state.spotT}
         if(key!=spotKey){dwell.reset();spotKey=key}
-        dwell.update(sight,now,eyeSampleAt)
+        val upgradedTarget=sight==BLADE_GAZE || orePoints!=null
+        dwell.update(sight,now,eyeSampleAt,if(upgradedTarget)state.gazeDwellPercent else 100)
         spotLocked=dwell.target==BLADE_GAZE && dwell.locked
-        gazeMark=if(sight!=null && localEye!=null) {
+        val marked=sight==BLADE_GAZE || orePoints!=null || (state.dragon && sight==state.rune)
+        gazeMark=if(marked && sight!=null && localEye!=null) {
             val center=if(sight==BLADE_GAZE)spot!!.center else centers[sight]
             (localEye.origin-center).unit()?.let{facing->
                 val offset=if(sight==BLADE_GAZE).007f else if(orePoints!=null).059f else .086f
@@ -289,17 +294,18 @@ internal class ForgePicking {
                 val elapsed=now-playing.started
                 if(!playing.delivered && elapsed>=ForgeCadence.ASSIST_CONTACT_MS && now-lastImpact>=ForgeCadence.MIN_STRIKE_MS){
                     // Display at least one impact frame even after a delayed display tick.
-                    echoPose=HammerPose.atFace(playing.contact,HammerRotation.pitch(-90f))
+                    val hit=playing.contactAt(workpieceLift)
+                    echoPose=HammerPose.atFace(hit,HammerRotation.pitch(-90f))
                     playing.delivered=true
                     lastImpact=now
-                    lastImpactPoint=playing.contact
+                    lastImpactPoint=hit
                     press(ForgePress(0,playing.source,precise=playing.precision))
                     // A release on the contact frame must arm the next deliberate press.
                     for(p in pointers) if((p.press ?: 1f)<=.28f) armed[p.id]=true
                     return
                 }
                 if(!playing.delivered || elapsed<ForgeCadence.ASSIST_END_MS){
-                    echoPose=playing.pose(now,playing.start)
+                    echoPose=playing.pose(now,playing.start,workpieceLift)
                     for(p in pointers) if((p.press ?: 1f)<=.28f) armed[p.id]=true
                     return
                 }
@@ -307,7 +313,7 @@ internal class ForgePicking {
             }
         }
         if(panelRequest && forging && state.assistedSwing && now-lastAssistStart>=ForgeCadence.MIN_STRIKE_MS){
-            startRemote(state,spot,state.panelPrecise && spot!=null,-1,now)
+            startRemote(state,spot,state.panelPrecise && spot!=null,-1,now,workpieceLift)
             return
         }
         var hover:Int? = null
@@ -327,8 +333,8 @@ internal class ForgePicking {
                     if(v<=.28f)armed[p.id]=true
                     else if(v>=.68f && armed[p.id]){
                         armed[p.id]=false
-                        val ray=p.ray?.let(bench::localAim)
-                        if(ray!=null && target(ray,frames.stationInBench,.16f)==0 && !panelFirst(p.ray,anvilTarget)){
+                        val deck=p.ray?.let(bench::localAim)?.let(AnvilDeck::intersect)
+                        if(deck!=null && !panelFirst(p.ray,deck)){
                             press(ForgePress(0,p.id,ForgeInputAction.Place))
                             break
                         }
@@ -349,10 +355,9 @@ internal class ForgePicking {
             holdLostAt=null
             heldPosition(joint)
             if(holding<=.28f){
-                val point=anvilTarget
-                val offset=joint-point
-                val near=abs(offset.x)<.235f && abs(offset.z)<.145f && offset.y in -.06f.. .25f
-                val rayHit=owner.ray?.let(bench::localAim)?.let{target(it,frames.stationInBench,.16f)}==0 && !panelFirst(owner.ray,point)
+                val near=AnvilDeck.dropPoint(joint)
+                val deck=owner.ray?.let(bench::localAim)?.let(AnvilDeck::intersect)
+                val rayHit=deck!=null && !panelFirst(owner.ray,deck)
                 holder=null
                 val result=if(near || rayHit) ForgeInputAction.Place else ForgeInputAction.Drop
                 press(ForgePress(0,id,result))
@@ -397,11 +402,12 @@ internal class ForgePicking {
         val activePose=poses[source]
         if(forging && activePose!=null){
             val sampleTime=pointers.firstOrNull{it.id==source}?.hammerSampleAt ?: now
-            val impact=stroke.update(activePose,sampleTime,spot,state.contactShape)
+            val surface=spot ?: BladeSpot.onBlade(state,.5f,workpieceLift)
+            val impact=stroke.update(activePose,sampleTime,surface,state.contactShape)
             if(impact!=null && now-lastImpact>=ForgeCadence.MIN_STRIKE_MS){
                 lastImpact=now
                 lastImpactPoint=impact.point
-                press(ForgePress(0,source!!,precise=impact.centered || spotLocked))
+                press(ForgePress(0,source!!,precise=(spot!=null && impact.centered) || spotLocked,eyeHammer=spotLocked))
                 return
             }
         }
@@ -432,7 +438,7 @@ internal class ForgePicking {
                 if(!state.assistedSwing || it.source!=hammerOwner)return@let
                 // A primed physical swing is judged only when its face crosses the contact plane.
                 if(nearAnvil(pose) && stroke.primed && hammerOwner==it.source) return@let
-                startRemote(state,spot,spotLocked && spot!=null,it.source,now)
+                startRemote(state,spot,spotLocked && spot!=null,it.source,now,workpieceLift)
             } else {
                 lastAction=now
                 press(it)
@@ -479,14 +485,14 @@ internal class ForgePicking {
         }
         return poses.keys.minByOrNull(::score)
     }
-    private fun startRemote(s:ForgeSceneState,spot:BladeSpot?,precise:Boolean,source:Int,now:Long) {
-        val hit=if(spot!=null && precise)spot.center
-            else if(spot!=null) {
-                // An ordinary remote hit visibly lands elsewhere on the blade.
-                BladeSpot.from(s.copy(spotT=if(s.spotT<.5f)1f else 0f),spot.lift)!!.center
-            }else anvilTarget
+    private fun startRemote(s:ForgeSceneState,spot:BladeSpot?,precise:Boolean,source:Int,now:Long,lift:Float) {
+        val hit=when {
+            precise && spot!=null -> spot.contact
+            spot!=null -> BladeSpot.onBlade(s,if(s.spotT<.5f)1f else 0f,lift).contact
+            else -> BladeSpot.onBlade(s,.5f,lift).contact
+        }
         val start=HammerPose.atFace(hit+Point(.019f,.075f,.042f),HammerRotation.pitch(-50f))
-        remote=RemoteHammer(start,hit,precise,source,now,s.strikeSerial,s.spotT)
+        remote=RemoteHammer(start,hit,precise,source,now,s.strikeSerial,s.spotT,lift)
         echoPose=start
         lastAssistStart=now
         stroke.consume()

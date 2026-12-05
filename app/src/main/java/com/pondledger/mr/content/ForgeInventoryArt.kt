@@ -10,7 +10,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.pondledger.mr.*
@@ -52,7 +55,102 @@ private class Stamp(val draw: DrawScope, look: ForgeAppearance) {
             else -> { dot(x+2,y,1.55f,glow); dot(x+8,y-2,1.3f,glow); dot(x+11,y+3,1f,glow) }
         }
     }
+    private fun fan(x:Int,y:Int,w:Int,h:Int) {
+        val rim = listOf(-100 to 0,-88 to 46,-54 to 83,0 to 100,54 to 83,88 to 46,100 to 0)
+            .map { (u,v) -> x+w*u/200 to y-h*v/100 }
+        for((a,b) in rim.zipWithNext()){
+            poly(body,x,y,a.first,a.second,b.first,b.second)
+            line(a.first,a.second,b.first,b.second,trim,1.4f)
+        }
+        for(tip in rim)line(x,y,tip.first,tip.second,trim,1f)
+        dot(x,y,1.5f,glow)
+    }
+    private fun compass(x:Int,y:Int,r:Int) {
+        poly(trim,x-r/2,y-r,x+r/2,y-r,x+r,y-r/2,x+r,y+r/2,x+r/2,y+r,x-r/2,y+r,x-r,y+r/2,x-r,y-r/2)
+        val d=r-1
+        poly(body,x-d/2,y-d,x+d/2,y-d,x+d,y-d/2,x+d,y+d/2,x+d/2,y+d,x-d/2,y+d,x-d,y+d/2,x-d,y-d/2)
+        poly(glow,x,y-d,x+1,y-1,x+d,y,x+1,y+1,x,y+d,x-1,y+1,x-d,y,x-1,y-1)
+    }
+    private fun workshopKit(slot:SkinSlot,variant:Int) {
+        val jade=variant==1
+        when(slot){
+            SkinSlot.BOARD->{
+                poly(shade,47,13,193,13,199,20,199,46,192,53,48,53,41,47,41,20)
+                bar(47,16,146,34,body)
+                line(48,15,192,15,trim,2f)
+                for(i in 0..2)line(56,25+i*7,132-i*5,25+i*7,shade)
+                if(jade){fan(120,15,59,12);fan(47,15,20,6);fan(193,15,20,6)}
+                else{compass(120,12,9);line(42,21,48,15,trim);line(192,15,198,21,trim)}
+            }
+            SkinSlot.RACK->{
+                poly(shade,55,12,185,12,192,36,184,57,57,57,49,36)
+                for(i in 0..5){
+                    val x=67+i*21
+                    poly(body,x-9,21,x+9,21,x+10,43,x+6,49,x-6,49,x-10,43)
+                    if(jade)fan(x,25,18,7) else compass(x,23,4)
+                    line(x-4,33,x-2,36,trim);line(x+4,33,x+2,36,trim)
+                }
+                for(y in listOf(17,49))line(54,y,186,y,trim,2f)
+                if(jade){fan(120,17,87,15);fan(73,17,36,8);fan(167,17,36,8)}
+                else{poly(body,53,15,65,8,175,8,187,15,181,18,59,18);compass(120,13,10)}
+            }
+            SkinSlot.TRAY->{
+                poly(shade,45,23,195,23,209,48,202,54,38,54,31,48)
+                for(i in 0..2){
+                    val x=67+i*53
+                    if(jade)fan(x,28,51,19) else compass(x,21,10)
+                    poly(trim,x-19,29,x+19,29,x+23,33,x+25,41,x+19,46,x-20,46,x-25,42,x-23,33)
+                    poly(body,x-18,30,x+18,30,x+21,34,x+23,40,x+18,44,x-18,44,x-22,40,x-20,34)
+                    poly(shade,x-9,37,x-3,30,x+6,29,x+11,36,x+6,41,x-6,41)
+                    line(x-3,30,x+5,30,glow,1.4f)
+                }
+                line(34,48,206,48,trim,2f)
+            }
+            else->{
+                for(s in listOf(-1,1)){
+                    val x=120+s*56
+                    if(jade){
+                        for(v in listOf(-1,1)){
+                            val shoulder=x+v*7
+                            line(shoulder,40,x+v*3,47,shade,4f)
+                            line(x+v*3,47,x+v*2,52,shade,4f)
+                            line(x+v*2,52,x+v*7,60,shade,4f)
+                        }
+                        line(x-4,50,x+4,50,trim,2f)
+                    }else{
+                        line(x-13,59,x,41,trim,3f);line(x,41,x+13,59,trim,3f)
+                        line(x,55,120+s*22,42,shade,2f)
+                    }
+                    line(x-12,60,x+12,60,shade,3f)
+                }
+                poly(shade,41,31,49,29,191,29,199,31,192,41,48,41)
+                line(43,31,197,31,trim)
+                if(jade){fan(75,40,39,9);fan(165,40,39,9)}
+                else{poly(body,47,32,193,32,187,39,53,39);compass(75,35,5);compass(165,35,5)}
+                when(slot){
+                    SkinSlot.BENCH->{
+                        poly(shade,80,10,145,10,154,13,146,17,129,20,123,25,139,28,94,28,102,24,99,20,87,18,73,13)
+                        line(79,10,145,10,trim,2f)
+                    }
+                    SkinSlot.TRIBUTE->{
+                        line(120,5,120,29,shade,4f);line(91,10,149,10,trim)
+                        for(x in listOf(91,149)){
+                            line(x,10,x-8,22,shade,1.5f);line(x,10,x+8,22,shade,1.5f)
+                            poly(body,x-10,22,x+10,22,x+5,27,x-5,27)
+                        }
+                    }
+                    SkinSlot.RELIC->{
+                        poly(shade,89,29,89,20,97,10,104,6,135,6,144,14,150,29)
+                        poly(body,101,29,101,21,109,15,130,15,137,21,137,29)
+                        bar(111,23,15,5,glow)
+                    }
+                    else->Unit
+                }
+            }
+        }
+    }
     fun equipment(slot: SkinSlot, variant: Int) {
+        if(slot!=SkinSlot.HAMMER && variant!=0){workshopKit(slot,variant);return}
         when (slot) {
             SkinSlot.HAMMER -> {
                 poly(shade,31,40,143,25,151,32,34,53,26,49)
@@ -112,7 +210,7 @@ private class Stamp(val draw: DrawScope, look: ForgeAppearance) {
 }
 
 /** Orthographic projection of the current workpiece, including its actual grooves and fittings. */
-private class BladePlate(stage: BladeStage, shape: Int, motif: Int) {
+private class BladePlate(private val stage: BladeStage, shape: Int, motif: Int) {
     private val blade = GallerySword.workpiece(stage, shape)
     val light = Path()
     val dark = Path()
@@ -138,14 +236,31 @@ private class BladePlate(stage: BladeStage, shape: Int, motif: Int) {
             face.triangle(a,b,c)
         }
     }
-    val fittings = blade.fittings(shape, motif, stage).surfaces.mapValues { (_, surface) ->
-        Path().apply {
+    private fun projected(surface:FurnitureSurface)=Path().apply {
             for (i in surface.triangles.indices step 3) {
                 triangle(surface.points[surface.triangles[i]], surface.points[surface.triangles[i+1]],
                     surface.points[surface.triangles[i+2]])
             }
-        }
     }
+    fun thermalMap(bitmap:android.graphics.Bitmap): (android.graphics.Canvas)->Unit {
+        val xy=FloatArray(2*blade.vertices.size)
+        val uv=FloatArray(xy.size)
+        val coords=blade.heatUvs
+        for((i,p) in blade.vertices.withIndex()){
+            xy[2*i]=.235f-p.x
+            xy[2*i+1]=.094f+p.z
+            uv[2*i]=coords[i].first*bitmap.width
+            uv[2*i+1]=coords[i].second*bitmap.height
+        }
+        val triangles=ShortArray(blade.top.size){blade.top[it].toShort()}
+        val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG).apply{
+            shader=android.graphics.BitmapShader(bitmap,android.graphics.Shader.TileMode.CLAMP,android.graphics.Shader.TileMode.CLAMP)
+            alpha=255-18*stage.ordinal
+        }
+        return { canvas->canvas.drawVertices(android.graphics.Canvas.VertexMode.TRIANGLES,xy.size,xy,0,uv,0,
+            null,0,triangles,0,triangles.size,paint) }
+    }
+    val fittings = blade.fittings(shape, motif, stage).surfaces.mapValues { projected(it.value) }
 }
 
 @Composable
@@ -155,6 +270,11 @@ internal fun BladePreview(look: BladeLook?, modifier: Modifier, stage: BladeStag
     val shape = colors?.shape ?: 0
     val motif = if (stage >= BladeStage.PATTERNED) colors?.motif ?: 0 else 0
     val plate = remember(stage, shape, motif) { BladePlate(stage, shape, motif) }
+    val context = LocalContext.current
+    val image = if(stage<=BladeStage.EDGED) remember(context) {
+        context.assets.open("forge/billet_heat.png").use { android.graphics.BitmapFactory.decodeStream(it) }
+    } else null
+    val thermal = remember(plate,image) { image?.let(plate::thermalMap) }
     val title = when {
         revealed == null -> "剑胚，尚未定形"
         stage < BladeStage.PATTERNED -> "${revealed.formName}，${stage.title}"
@@ -169,8 +289,10 @@ internal fun BladePreview(look: BladeLook?, modifier: Modifier, stage: BladeStag
             val plain = lerp(rgb(FULLER_STEEL), rgb(POLISHED_EDGE), .5f)
             val body = if (colors == null) plain else lerp(plain, rgb(colors.body), stage.dye)
             val bevel = if (colors == null) rgb(FULLER_STEEL) else lerp(rgb(FULLER_STEEL), rgb(colors.secondary), stage.dye)
-            drawPath(plate.light, body)
-            drawPath(plate.dark, lerp(body, bevel, .46f))
+            val heat = ForgeSteelHeat.at(stage)
+            drawPath(plate.light, lerp(body, rgb(heat.edge), heat.coverage))
+            drawPath(plate.dark, lerp(lerp(body, bevel, .46f), rgb(heat.face), heat.coverage))
+            if(thermal!=null)drawIntoCanvas{thermal(it.nativeCanvas)}
             for ((role, path) in plate.fittings) {
                 val finish = when (role) {
                     HIDE -> colors?.secondary

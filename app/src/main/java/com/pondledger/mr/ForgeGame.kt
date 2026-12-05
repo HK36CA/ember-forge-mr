@@ -25,7 +25,7 @@ enum class Mark(val title: String) {
     BREAK("损毁"), DENT("损伤"), HOLD("维持"), RISE("成功"), BLOOM("大成功")
 }
 
-enum class Relic(val title: String, val text: String) {
+enum class Relic(val title: String, val text: String, val limit: Int = Int.MAX_VALUE, val needsEyes: Boolean = false) {
     SCALE("琉璃龙鳞", "降低损毁权重。与余烬珠同持时，损伤会额外充能。"),
     COAL("余烬珠", "每把剑首锤多充 2 格入神。"),
     BELL("铜风铃", "维持时，下次升值多升一级。"),
@@ -33,7 +33,12 @@ enum class Relic(val title: String, val text: String) {
     TOLL("贡台银印", "每把进贡的剑获得 18% 额外贡值。"),
     MOTH("煤羽蛾", "损伤时收集火种，下次升值多升一级。"),
     GLASS("赤沙漏", "每层延长入神一秒。"),
-    RING("折光指环", "提高成功权重；每层再增加新胚价值。")
+    RING("折光指环", "提高成功权重；每层再增加新胚价值。"),
+    LENS("凝光镜", "每层缩短 15% 的矿石与剑身标记注视锁定时间，最多三层。", 3, true),
+    RULER("星孔尺", "每层扩大 12% 的矿石与剑身标记眼动识别半径，最多三层。", 3, true),
+    PUPIL("观火瞳", "眼动锁定剑身标记后亲手落锤，每层额外充能一格，最多三层。", 3, true),
+    SALT("淬火盐", "损伤时每层多保留 5% 原剑值，最多三层。", 3),
+    ECHO("回音砧钉", "每把剑第三次落锤时，每层额外充能一格，最多三层。", 3)
 }
 
 data class Lot(val weights: List<Int>) {
@@ -70,7 +75,7 @@ data class ForgeGame(
         fun start(days: Int, seed: Long = Random.nextLong(), inherited: List<Int> = emptyList(), hammerVariant: Int = 0): ForgeGame {
             var budget = 5
             val inventory = List(Relic.entries.size) { i ->
-                val count = (inherited.getOrNull(i) ?: 0).coerceIn(0, budget)
+                val count = (inherited.getOrNull(i) ?: 0).coerceIn(0, minOf(budget, Relic.entries[i].limit))
                 budget -= count
                 count
             }
@@ -121,6 +126,9 @@ data class ForgeGame(
         ))
     }
     fun count(relic: Relic) = relics[relic.ordinal]
+    val gazeDwellPercent get() = 100 - 15 * count(Relic.LENS)
+    val gazeRadiusScale get() = 1f + .12f * count(Relic.RULER)
+    val dentRetention get() = 75 + 5 * count(Relic.SALT)
     fun strikeLot(precise: Boolean): Lot {
         val base = lot
         // Integer tickets keep the relative destruction weight exactly halved, even with a single ticket.
@@ -128,7 +136,7 @@ data class ForgeGame(
     }
     fun projectedValue(mark: Mark, precise: Boolean): BigInteger = when (mark) {
         Mark.BREAK -> BigInteger.ZERO
-        Mark.DENT -> value.percent(75).max(BigInteger.ONE)
+        Mark.DENT -> value.percent(dentRetention).max(BigInteger.ONE)
         Mark.HOLD -> value
         Mark.RISE, Mark.BLOOM -> {
             val charges = bonus.coerceIn(0,8)
@@ -166,11 +174,17 @@ data class ForgeGame(
     private fun advance() = rng * 6364136223846793005L + 1442695040888963407L
     private fun index(bits: Long, size: Int) = ((bits ushr 32) % size.toLong()).toInt()
     private fun newShelf(): ForgeGame {
-        val available = Relic.entries.indices.toMutableList()
+        val available = Relic.entries.filter { count(it) < it.limit }.toMutableList()
         var seed = rng
-        val choices = List(3) {
+        var hasUniversal = false
+        val choices = List(3) { slot ->
             seed = seed * 6364136223846793005L + 1442695040888963407L
-            available.removeAt(index(seed, available.size))
+            // Guarantee a usable choice for headsets without eye tracking.
+            val pool = if (slot == 2 && !hasUniversal) available.filterNot { it.needsEyes } else available
+            val picked = pool[index(seed, pool.size)]
+            if (!picked.needsEyes) hasUniversal = true
+            available.remove(picked)
+            picked.ordinal
         }
         return copy(rng = seed, shelf = choices)
     }
@@ -185,6 +199,7 @@ data class ForgeGame(
     fun takeRelic(slot: Int): ForgeGame {
         if (phase !in listOf(Phase.GIFT, Phase.RELICS) || slot !in shelf.indices) return this
         val relic = Relic.entries[shelf[slot]]
+        if (count(relic) >= relic.limit) return this
         val inventory = relics.toMutableList().also { it[relic.ordinal]++ }
         val enhanced = copy(relics = inventory)
         return if (phase == Phase.GIFT) enhanced.newBlade().newShelf()
@@ -234,7 +249,7 @@ data class ForgeGame(
                      else "贡盘收入 ${compactPoints(payout)}，${swordName}已封存。"
         return finished.useBlade(report)
     }
-    fun strike(precise: Boolean = false): ForgeGame {
+    fun strike(precise: Boolean = false, eyeHammer: Boolean = false): ForgeGame {
         if (phase != Phase.FORGE) return this
         val ignite = charge >= 10 && !isFrenzy
         val hot = if (ignite) copy(charge = 0, frenzyMs = frenzyDurationMs) else this
@@ -242,7 +257,9 @@ data class ForgeGame(
         val odds = hot.strikeLot(precise)
         val mark = odds.draw(index(seed, odds.weights.sum()))
         val extra = (if (strikes == 0) count(Relic.COAL) * 2 else 0) +
-            (if (mark == Mark.DENT && count(Relic.COAL) > 0 && count(Relic.SCALE) > 0) 1 else 0)
+            (if (mark == Mark.DENT && count(Relic.COAL) > 0 && count(Relic.SCALE) > 0) 1 else 0) +
+            (if (precise && eyeHammer) count(Relic.PUPIL) else 0) +
+            (if (strikes == 2) count(Relic.ECHO) else 0)
         val next = hot.copy(rng = seed, totalStrikes = totalStrikes + 1, strikes = strikes + 1,
             spotLane = (spotLane + 1 + index(seed shl 11, 4)) % 5,
             precisionHits = precisionHits + if (precise) 1 else 0,
@@ -258,7 +275,7 @@ data class ForgeGame(
             Mark.BREAK -> next.useBlade("${msg}损毁！${swordName}化为碎屑。")
             Mark.DENT -> next.copy(grade = max(0, grade - 1), value = projectedValue(mark, precise),
                 dents = (dents + 1).coerceAtMost(20), bonus = (bonus + count(Relic.MOTH)).coerceAtMost(8),
-                last = "${msg}损伤 · 剑值降为 75%。")
+                last = "${msg}损伤 · 剑值降为 ${dentRetention}%。")
             Mark.HOLD -> next.copy(bonus = (bonus + count(Relic.BELL)).coerceAtMost(8), last = "${msg}维持 · 剑身承住了这一锤。")
             Mark.RISE, Mark.BLOOM -> {
                 val amount = if (mark == Mark.BLOOM) 3 else 1
