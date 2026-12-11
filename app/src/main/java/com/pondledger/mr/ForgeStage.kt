@@ -66,7 +66,18 @@ data class ForgeSceneState(
     val bladeStrikes:Int=0,
     val hasWorkpiece:Boolean=false,
     val gazeDwellPercent:Int=100,
-    val gazeRadiusScale:Float=1f
+    val gazeRadiusScale:Float=1f,
+    val inspected:BladeLook?=null,
+    val previewHammer:Int=-1,
+    val cleanShot:Boolean=false,
+    val reducedEffects:Boolean=false,
+    val haptics:Boolean=true,
+    val viewAngle:Int=-1,
+    val temper:Temper=Temper.NONE,
+    val chain:Int=0,
+    val ward:Boolean=false,
+    val dragonAwake:Boolean=false,
+    val waitingForSeal:Boolean=false
 ){
     internal val bladeStage get()=BladeStage.fromStrikes(bladeStrikes)
     internal val contactShape get()=bladeLook?.let{GallerySword.surfaceId(bladeStage,it.appearance.shape)} ?: -1
@@ -86,6 +97,7 @@ internal class StageBinding {
     var preview:Entity?=null
     var heatLabel:Entity?=null
     var hot=false
+    var hideBoard=false
     var client:ForgeTracking?=null
     var recenter:Int?=null
     var basisReady=false
@@ -117,7 +129,11 @@ internal class StageBinding {
         val at=if(kind==1)frames.board else controls
         val maxWidth=minOf(if(kind==2).59f else .54f,menuDistance*.98f)
         controlsRatio=if(w>.001f)minOf(1f,maxWidth/w) else 1f
-        panel?.takeIf{it.valid}?.let{position(it,at,if(kind==1)1f else controlsRatio);panelPlaced=true}
+        panel?.takeIf{it.valid}?.let{
+            it.enabled=!hideBoard
+            position(it,at,if(kind==1)1f else controlsRatio)
+            panelPlaced=!hideBoard
+        }
         preview?.takeIf{it.valid}?.let{p->
             p.enabled=kind!=1
             if(kind!=1)position(p,frames.board)
@@ -316,6 +332,8 @@ internal fun ForgeStage(
             requestedRoomPause=roomJump
             val hot=focused && kind==1 && !roomJump && !binding.recall.consuming && config.active && config.frenzyLeft>0
             if(binding.hot!=hot){binding.hot=hot;binding.dirty=true}
+            val hideBoard=kind==1 && config.cleanShot && focused && !roomJump
+            if(binding.hideBoard!=hideBoard){binding.hideBoard=hideBoard;binding.dirty=true}
             if(binding.controlAimPending && kind!=1)binding.aimControls(tracker?.head(now),kind==2)
             binding.sync(workshop.layout,rawWidth*scale,rawHeight*scale)
             if(lastEye?.health!=reading.health || now>=eyeReportAt) {
@@ -375,7 +393,7 @@ internal fun ForgeStage(
                             ForgeInputAction.Place->place()
                             ForgeInputAction.Drop->drop()
                         }
-                        if(event.source in 0..1 && event.type!=ForgeInputAction.Drop) runCatching {
+                        if(config.haptics && event.source in 0..1 && event.type!=ForgeInputAction.Drop) runCatching {
                             val pulse=when {
                                 ignited -> HandControllerHapticType(220,125,110)
                                 event.precise -> HandControllerHapticType(145,205,60)
@@ -462,7 +480,7 @@ internal fun ForgeStage(
                 if(!tablePage || workshop.editing) ledger()
             }
             AttachmentPanel("AnvilHeat",size=heatSize,alignment=AttachmentPanelComponent.Alignment.CENTER) {
-                if(state.active && state.frenzyLeft>0) AnvilFrenzy(state.frenzyLeft,state.frenzySpan)
+                if(state.active && state.frenzyLeft>0) AnvilFrenzy(state.frenzyLeft,state.frenzySpan,state.reducedEffects)
             }
         })
 }

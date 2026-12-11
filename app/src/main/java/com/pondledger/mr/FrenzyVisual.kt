@@ -1,6 +1,7 @@
 package com.pondledger.mr
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.pondledger.mr.theme.ForgeSwatch
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -92,7 +94,17 @@ private fun edge(left:Float,top:Float,right:Float,bottom:Float,cut:Float) = Path
 
 /** Rendered on both the physical anvil attachment and the ledger. Its only clock is remaining game time. */
 @Composable
-internal fun FrenzySignal(remainingMs:Int, durationMs:Int, compact:Boolean, type:TextStyle, modifier:Modifier=Modifier) {
+internal fun FrenzySignal(remainingMs:Int, durationMs:Int, compact:Boolean, type:TextStyle, modifier:Modifier=Modifier,
+                          reduced:Boolean=false) {
+    if (reduced) {
+        val tenths=(remainingMs.coerceAtLeast(0)+99)/100
+        Box(modifier.background(ForgeSwatch.FrenzyInk.color),contentAlignment=Alignment.Center) {
+            BasicText("入神时刻   ${tenths/10}.${tenths%10} 秒",
+                style=type.copy(color=ForgeSwatch.FrenzyPaper.color, fontWeight=FontWeight.Bold,
+                    fontSize=if(compact)36.sp else 23.sp,lineHeight=if(compact)44.sp else 28.sp))
+        }
+        return
+    }
     val duration=durationMs.coerceAtLeast(1)
     val sample=remainingMs.coerceIn(0,duration)
     var left by remember(sample,duration){mutableIntStateOf(sample)}

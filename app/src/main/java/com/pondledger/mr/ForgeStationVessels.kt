@@ -77,104 +77,165 @@ internal object ForgeStationVessels {
         BRASS to ForgeFinish.BRASS, EDGE to ForgeFinish.BRASS, VELVET to ForgeFinish.FELT,
         STONE to ForgeFinish.FIREBRICK, ENAMEL to ForgeFinish.ENAMEL)
 
-    fun balance() = FurnitureGeometry().apply {
-        // One casting joins the carriage, spindle and pan. Its outer lip curves back into a shallow bowl.
-        turn(0f,0f,0f,36,Turn(.001f,.056f,OXIDE),Turn(.005f,.063f,IRON),Turn(.012f,.063f,BRASS),
-            Turn(.015f,.059f,IRON),Turn(.019f,.049f,OXIDE),Turn(.021f,.033f,IRON),Turn(.0215f,.029f,IRON))
-        turn(0f,0f,0f,22,Turn(.019f,.026f,BRASS),Turn(.025f,.027f,EDGE),Turn(.028f,.021f,IRON),
-            Turn(.036f,.016f,BRASS),Turn(.045f,.020f,BRASS),Turn(.051f,.036f,IRON),Turn(.052f,.035f,IRON))
-        turn(0f,0f,0f,44,Turn(.047f,.021f,BRASS),Turn(.050f,.046f,BRASS),Turn(.056f,.071f,BRASS),
-            Turn(.064f,.084f,EDGE),Turn(.068f,.087f,BRASS),Turn(.071f,.085f,EDGE),Turn(.071f,.081f,BRASS),
-            Turn(.067f,.077f,BRASS),Turn(.062f,.066f,BRASS),Turn(.059f,.051f,BRASS))
-        turn(0f,0f,0f,40,Turn(.0647f,.071f,VELVET),Turn(.0629f,.066f,VELVET),
-            Turn(.0607f,.054f,VELVET),Turn(.0603f,.046f,VELVET),capStart=false)
-        val stacks = listOf(Triple(-.022f,.012f,3), Triple(.009f,-.019f,5), Triple(.033f,.016f,2))
-        for ((x,z,count) in stacks) {
-            for (n in 0 until count) {
-                val cx=x+(if(n%2==0) .0014f else -.0005f)
-                turn(cx,.0608f+n*.0036f,z,22,Turn(0f,.0157f,BRASS),Turn(.00065f,.0174f,BRASS),
-                    Turn(.0029f,.0174f,EDGE),Turn(.0035f,.0156f,EDGE))
-            }
-            val y=.0608f+count*.0036f
-            // Three incuse-looking strokes form the treasury's maker mark on the uppermost coin.
-            for ((x1,z1,x2,z2) in listOf(listOf(-.006f,.002f,0f,-.006f),listOf(0f,-.006f,.006f,.002f),listOf(-.003f,.002f,.003f,.002f))) {
-                pin(Point(x+x1,y,z+z1),Point(x+x2,y,z+z2),.00067f,MARK,5)
-            }
+    /** Raised gold, a square punch and a rolled edge on the top coin of each stack. */
+    private fun FurnitureGeometry.money(x:Float, z:Float, count:Int) {
+        for(i in 0 until count) {
+            val u=x+if(i%2==0) .0007f else -.0009f
+            turn(u,.061f+i*.0039f,z,14,Turn(0f,.0155f,BRASS),Turn(.003f,.0155f,EDGE),
+                Turn(.0039f,.0142f,if(i%2==0) EDGE else BRASS))
         }
+        val y=.061f+count*.0039f
+        val u=x+if(count%2==1) .0007f else -.0009f
+        arcade(u,z,y+.0006f,.012f,.012f,.0011f,.001f,BRASS,14,end=2*PI,horizontal=true)
+        relief(listOf(u-.005f to z,u to z-.005f,u+.005f to z,u to z+.005f),y+.0007f,.001f,MARK,true)
+    }
 
-        block(0f,.004f,-.077f,.048f,.008f,.038f,IRON)
-        for (sign in listOf(-1,1)) {
-            pin(Point(sign*.016f,.006f,-.083f),Point(sign*.013f,.087f,-.087f),.0046f,IRON,8)
-            pin(Point(sign*.018f,.038f,-.082f),Point(sign*.008f,.057f,-.038f),.0027f,BRASS)
+    private fun FurnitureGeometry.gauge() {
+        // Offset to the right of the tax seal. Two bent brass pipes link the balance to the gauge.
+        val x=.047f
+        val y=.111f
+        val z=-.087f
+        cutPanel(x,z,.008f,.072f,.038f,.008f,IRON,.009f,true)
+        for(s in listOf(-1,1)) {
+            val boot=Point(x+s*.023f,.006f,z)
+            val elbow=Point(boot.x,.033f,z)
+            val neck=Point(x+s*.016f,.079f,z)
+            pin(boot,elbow,.006f,OXIDE,8)
+            pin(elbow,neck,.0047f,BRASS,8)
+            pin(elbow,Point(s*.013f,.020f,-.028f),.0031f,IRON)
         }
-        // The face and hand are forward of the pillar and dial casing in the player's view.
-        turn(0f,.111f,-.085f,40,Turn(-.006f,.031f,IRON),Turn(-.003f,.037f,BRASS),
-            Turn(.004f,.038f,EDGE),Turn(.007f,.036f,BRASS),Turn(.0074f,.032f,ENAMEL),facesFront=true)
-        for (i in 0..10) {
-            val a=(-125+i*25)*PI/180
-            val rx=sin(a).toFloat(); val ry=cos(a).toFloat()
-            val r=if(i%2==0) .023f else .026f
-            pin(Point(rx*r,.111f+ry*r,-.07715f),Point(rx*.029f,.111f+ry*.029f,-.07715f),
-                if(i%2==0) .0011f else .00075f,DIAL_TICK,5)
+        turn(x,y,z,28,Turn(-.009f,.036f,IRON),Turn(-.006f,.042f,OXIDE),
+            Turn(.004f,.042f,BRASS),Turn(.008f,.040f,EDGE),Turn(.009f,.035f,BRASS),
+            Turn(.006f,.033f,ENAMEL),facesFront=true)
+        arcade(x,y,z+.0067f,.031f,.031f,.0025f,.0015f,EDGE,12,start=.24*PI,end=1.17*PI)
+        for(i in -6..6) {
+            val angle=i*PI*.119
+            val u=sin(angle).toFloat()
+            val v=cos(angle).toFloat()
+            val r=if(i%2==0) .021f else .024f
+            val face=z+.0068f
+            pin(Point(x+u*r,y+v*r,face),Point(x+u*.028f,y+v*.028f,face),
+                if(i%2==0) .0011f else .00072f,if(i>=3) 0xFF7950 else DIAL_TICK,5)
         }
-        pin(Point(.006f,.103f,-.075f),Point(-.011f,.131f,-.075f),.0017f,0xFFAE70)
-        turn(0f,.112f,-.075f,12,Turn(0f,.0032f,BRASS),Turn(.0015f,.0027f,MARK),facesFront=true)
-        for(i in 0..2){
-            val r=.008f+i*.002f
-            turn(.104f,0f,-.050f+i*.035f,14,Turn(.001f,r,OXIDE),Turn(.004f,r+.001f,IRON),
-                Turn(.014f+i*.004f,r*.86f,BRASS),Turn(.017f+i*.004f,r*.52f,BRASS),
-                Turn(.020f+i*.004f,r*.55f,EDGE))
+        relief(listOf(x-.009f to y-.004f,x+.012f to y+.025f,x-.002f to y-.010f),
+            z+.0095f,.0015f,0xFA8150)
+        turn(x,y,z+.005f,10,Turn(0f,.0047f,OXIDE),Turn(.006f,.0047f,EDGE),
+            Turn(.007f,.0031f,BRASS),facesFront=true)
+        for(i in 0..2) {
+            val r=.009f+i*.0013f
+            val h=.015f+i*.004f
+            turn(.102f,0f,.041f-i*.033f,10,
+                Turn(0f,r,IRON),Turn(.003f,r+.001f,BRASS),Turn(h,r*.84f,BRASS),
+                Turn(h+.001f,r*.33f,OXIDE),Turn(h+.005f,r*.33f,EDGE),Turn(h+.0065f,r*.64f,EDGE))
         }
+    }
+
+    fun balance() = FurnitureGeometry().apply {
+        // Flush against the leather mat (.0015 m in the unscaled station frame).
+        for(i in 0..2) {
+            val a=2*PI*i/3
+            val u=sin(a).toFloat()
+            val v=cos(a).toFloat()
+            val x=.055f*u
+            val z=.055f*v
+            turn(x,0f,z,8,Turn(.0008f,.012f,OXIDE),Turn(.006f,.012f,BRASS),Turn(.010f,.009f,BRASS))
+            pin(Point(x,.009f,z),Point(.023f*u,.020f,.023f*v),.007f,IRON)
+            pin(Point(u*.024f,.021f,v*.024f),Point(u*.048f,.051f,v*.048f),.003f,BRASS)
+        }
+        turn(0f,0f,0f,18,Turn(.002f,.036f,OXIDE),Turn(.009f,.044f,BRASS),Turn(.013f,.044f,IRON),
+            Turn(.021f,.032f,BRASS),Turn(.023f,.021f,EDGE),Turn(.031f,.015f,ENAMEL),
+            Turn(.039f,.015f,BRASS),Turn(.049f,.029f,IRON))
+        turn(0f,0f,0f,32,Turn(.046f,.024f,OXIDE),Turn(.050f,.050f,BRASS),Turn(.061f,.079f,BRASS),
+            Turn(.065f,.085f,EDGE),Turn(.070f,.086f,BRASS),Turn(.0715f,.083f,EDGE),
+            Turn(.071f,.079f,BRASS),Turn(.067f,.075f,VELVET),Turn(.061f,.061f,VELVET))
+        arcade(0f,0f,.0616f,.058f,.058f,.0015f,.001f,EDGE,26,end=2*PI,horizontal=true)
+        money(-.024f,.021f,3)
+        money(.014f,.023f,2)
+        money(.029f,-.018f,5)
+        money(-.014f,-.022f,1)
+        gauge()
     }
 
     fun kiln() = FurnitureGeometry().apply {
-        // A continuous foot, shoulder, rolled rim, sloping inner wall and recessed hearth.
-        turn(0f,0f,0f,40,Turn(.001f,.064f,OXIDE),Turn(.004f,.077f,IRON),Turn(.009f,.082f,OXIDE),
-            Turn(.015f,.081f,IRON),Turn(.019f,.073f,BRASS),Turn(.025f,.070f,OXIDE),Turn(.035f,.066f,IRON),
-            Turn(.055f,.073f,IRON),Turn(.071f,.075f,BRASS),Turn(.076f,.078f,EDGE),
-            Turn(.079f,.078f,BRASS),Turn(.081f,.074f,IRON),Turn(.086f,.077f,IRON),Turn(.090f,.076f,EDGE),
-            Turn(.092f,.072f,IRON),Turn(.091f,.066f,IRON),Turn(.085f,.063f,STONE),
-            Turn(.072f,.057f,STONE),Turn(.062f,.047f,INSET),Turn(.060f,.032f,INSET))
-        // Short external retaining bosses leave visible iron between the refractory ribs.
-        for (i in 0 until 10) {
-            val theta=2*PI*i/10
-            val x=cos(theta).toFloat();val z=sin(theta).toFloat()
-            pin(Point(x*.067f,.029f,z*.067f),Point(x*.074f,.065f,z*.074f),.0053f,STONE,6)
-            pin(Point(x*.073f,.063f,z*.073f),Point(x*.077f,.063f,z*.077f),.0040f,BRASS,8)
+        // A cauldron carried on four claw-shaped shoes. The asymmetric thickness at the
+        // crown leaves a visible dark refractory wall between the gems and the brass lip.
+        for(i in 0..3) {
+            val t=i*PI/2+PI/4
+            val u=cos(t).toFloat()
+            val v=sin(t).toFloat()
+            val toe=Point(.073f*u,.008f,.073f*v)
+            val knee=Point(.065f*u,.025f,.065f*v)
+            turn(toe.x,0f,toe.z,8,Turn(0f,.011f,IRON),Turn(.005f,.013f,BRASS),Turn(.010f,.010f,BRASS))
+            pin(toe,knee,.008f,IRON,8)
+            pin(knee,Point(.036f*u,.023f,.036f*v),.008f,BRASS)
         }
-        for(side in listOf(-1,1)){
-            val sx=side.toFloat()
-            pin(Point(sx*.072f,.052f,-.018f),Point(sx*.084f,.057f,-.013f),.004f,IRON)
-            pin(Point(sx*.072f,.052f,.018f),Point(sx*.084f,.057f,.013f),.004f,IRON)
-            pin(Point(sx*.084f,.057f,-.013f),Point(sx*.084f,.057f,.013f),.005f,BRASS)
+        turn(0f,0f,0f,32,Turn(.002f,.041f,OXIDE),Turn(.008f,.050f,IRON),Turn(.016f,.044f,BRASS),
+            Turn(.020f,.048f,BRASS),Turn(.026f,.058f,IRON),Turn(.044f,.074f,IRON),
+            Turn(.053f,.077f,ENAMEL),Turn(.064f,.077f,BRASS),Turn(.068f,.079f,EDGE),
+            Turn(.072f,.075f,IRON),Turn(.079f,.068f,BRASS),Turn(.086f,.080f,BRASS),
+            Turn(.0915f,.080f,EDGE),Turn(.093f,.071f,STONE),Turn(.089f,.066f,OXIDE),
+            Turn(.078f,.063f,STONE),Turn(.063f,.050f,INSET))
+        for(i in 0..7) {
+            val theta=2*PI*i/8
+            val u=cos(theta).toFloat()
+            val v=sin(theta).toFloat()
+            fun node(r: Float, y: Float)=Point(u*r,y,v*r)
+            pin(node(.050f,.020f),node(.078f,.050f),.004f,BRASS)
+            pin(node(.078f,.050f),node(.078f,.067f),.004f,BRASS)
+            pin(node(.077f,.058f),node(.083f,.058f),.0061f,IRON,8)
+            pin(node(.082f,.058f),node(.084f,.058f),.0034f,EDGE,6)
+        }
+        for(s in listOf(-1,1)) {
+            val x=s*.083f
+            arcade(x,.064f,.0065f,.024f,.024f,.006f,.013f,BRASS,16,end=2*PI)
+            arcGrip(x)
         }
     }
 
+    private fun FurnitureGeometry.arcGrip(x:Float) {
+        val side=if(x<0f) -1f else 1f
+        val z=.006f
+        val a=Point(x+side*.013f,.046f,z)
+        val b=Point(x+side*.022f,.064f,z)
+        val c=Point(a.x,.082f,z)
+        pin(a,b,.004f,OXIDE,6)
+        pin(b,c,.004f,OXIDE,6)
+        turn(b.x,b.y,z-.002f,8,Turn(0f,.0065f,IRON),Turn(.006f,.005f,EDGE),facesFront=true)
+    }
+
     fun kilnLight() = FurnitureGeometry().apply {
-        // Narrow seams and faceted material emerge from below the lip rather than hovering over it.
-        val palette=listOf(0x4CAEA5,0x88DCD0,0x6492B4)
-        for (i in 0 until 4) {
-            val angle=2*PI*i/4+.5
-            val dx=cos(angle).toFloat();val dz=sin(angle).toFloat()
-            val x=dx*.028f;val z=dz*.028f
-            val peak=if(i%2==0).106f else .095f
-            val base=(0 until 5).map { k->
-                val a=2*PI*k/5+.4
-                Point(x+.009f*cos(a).toFloat(),.061f,z+.009f*sin(a).toFloat())
+        // Distinct blue and turquoise facets remain readable when the emissive material blooms.
+        val palette=listOf(0x1DA7A2,0x68ECCC,0x3677BD,0xB4FFF0)
+        turn(0f,0f,0f,22,Turn(.0625f,.050f,0x218C99),Turn(.069f,.055f,0x269497))
+        fun crystal(angle: Double, r: Float, width: Float, top: Float, tilt: Float, phase:Int) {
+            val dx=cos(angle).toFloat()
+            val dz=sin(angle).toFloat()
+            val base=Point(dx*r,.067f,dz*r)
+            val tip=Point(dx*(r+tilt),top,dz*(r+tilt))
+            fun rim(center: Point, side: Float) = List(5) { j ->
+                val t=2*PI*j/5+angle
+                center+Point(cos(t).toFloat()*side,0f,sin(t).toFloat()*side)
             }
-            val shoulder=base.map{p->Point(p.x+dx*.004f,peak-.011f,p.z+dz*.004f)}
-            val tip=Point(x+dx*.0055f,peak,z+dz*.0055f)
-            for (j in base.indices) {
-                val next=(j+1)%5
-                val skin=surfaces.getOrPut(palette[(i+j)%palette.size]){FurnitureSurface()}
-                skin.face(listOf(base[j],shoulder[j],shoulder[next],base[next]))
-                skin.face(listOf(shoulder[j],tip,shoulder[next]))
+            val root=rim(base,width*.78f)
+            val shoulder=rim(tip-Point(dx*tilt*.18f,width*.98f,dz*tilt*.18f),width)
+            for(i in root.indices) {
+                val j=(i+1)%5
+                val mat=surfaces.getOrPut(palette[(phase+i)%3]) { FurnitureSurface() }
+                mat.face(listOf(root[i],shoulder[i],shoulder[j],root[j]))
+                val crown=surfaces.getOrPut(palette[if(i%2==0) 3 else 1]) { FurnitureSurface() }
+                crown.face(listOf(shoulder[i],tip,shoulder[j]))
             }
         }
-        for (i in 0 until 8) {
-            val a=2*PI*i/8+.18
-            val dx=cos(a).toFloat();val dz=sin(a).toFloat()
-            pin(Point(dx*.040f,.0619f,dz*.040f),Point(dx*.054f,.069f,dz*.054f),.0010f,0x83CABC,6)
+        crystal(-.32,.001f,.019f,.122f,.004f,1)
+        repeat(7) { i ->
+            val t=2*PI*i/7+.12
+            crystal(t,.029f,.010f+(i%2)*.003f,.096f+(i%3)*.007f,.013f,i)
+        }
+        repeat(8) { i ->
+            val t=(i+.5)*PI/4
+            val x=.0774f*cos(t).toFloat()
+            val z=.0774f*sin(t).toFloat()
+            pin(Point(x,.055f,z),Point(x,.062f,z),.0024f,0x37D3BF,6)
         }
     }
 }

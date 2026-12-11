@@ -87,7 +87,7 @@ fun ForgeTablePanel(s: ForgeSession, g: ForgeGame) {
                 }
             }
             Column(modifier = Modifier.weight(1f)) {
-                TableText(badge?.let { "成就点亮 · ${it.title}" } ?: date, 19, ForgeSwatch.LedgerHotBrass.color, true)
+                TableText(badge?.let { "成就点亮 · ${it.title}" } ?: "$date    ·    ${g.tide.title}", 19, ForgeSwatch.LedgerHotBrass.color, true)
                 TableText("贡盘 ${compactPoints(g.tribute)} / ${compactPoints(g.quota)}    余胚 ${g.blanks}    龙怒 ${g.anger}/3", 16, ForgeSwatch.LedgerCoolAsh.color)
             }
             if (g.phase == Phase.FORGE && s.assistedSwing) {
@@ -98,7 +98,7 @@ fun ForgeTablePanel(s: ForgeSession, g: ForgeGame) {
             TableKey("遗物册") { s.details(Page.BOOK) }
             TableKey("暂停", click = s::pause)
         }
-        if (g.phase == Phase.FORGE) ForgeHeat(g)
+        if (g.phase == Phase.FORGE) ForgeHeat(g,s.reducedEffects)
         key(g.phase) {
             Column(
                 modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
@@ -122,7 +122,12 @@ fun ForgeTablePanel(s: ForgeSession, g: ForgeGame) {
 @Composable
 private fun RelicChoices(s: ForgeSession, g: ForgeGame) {
     val gift = g.phase == Phase.GIFT
-    TableText(if (gift) "选一件开炉赠礼" else "用${g.swordName}换一件遗物", 29, bold = true)
+    TableRow {
+        TableText(if (gift) "选一件开炉赠礼" else "用${g.swordName}换一件遗物", 25, bold = true)
+        Spacer(Modifier.weight(1f))
+        if (g.lastRefreshDay != g.day) TableKey("换一批 · 每日一次", click = s::refreshShelf)
+        else TableText("今日已换过", 16, ForgeSwatch.LedgerCoolAsh.color)
+    }
     TableText(when {
         gift -> "三选一，效果持续到本次契约结束。"
         g.bladeStage == BladeStage.BLANK -> "选定后交出这枚未锻的剑胚，贡盘不会增加。"
@@ -133,14 +138,22 @@ private fun RelicChoices(s: ForgeSession, g: ForgeGame) {
             val relic = Relic.entries[relicIndex]
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 TableKey(relic.title, accent = s.selected == slot) { s.relic(slot) }
+                RelicBond.entries.firstOrNull { it.completes(g, relic) }?.let {
+                    TableText("可激活 · ${it.title}", 16, ForgeSwatch.LedgerHotBrass.color, true)
+                }
                 TableText(relic.text, 16, ForgeSwatch.LedgerCoolAsh.color)
             }
         }
     }
     if (!gift) TableRow {
         TableKey("保留这把剑", click = s::cancelRelic)
-        if (g.merchantHere && g.grade >= 3) TableKey("幽商 · 换5张${g.merchantMark.title}签", click = s::visitMerchant)
-        else if (g.merchantHere) TableText("幽商收 +3 以上的剑，可换本局永久签。", 16, ForgeSwatch.LedgerHotBrass.color)
+        if (g.merchantHere && g.grade >= 3) {
+            TableText("幽商收剑", 16, ForgeSwatch.LedgerHotBrass.color)
+            listOf(Mark.HOLD, Mark.RISE, Mark.BLOOM).forEachIndexed { slot, mark ->
+                val special = slot == g.merchantSlot
+                TableKey("${mark.title}签 +${if (special) 5 else 3}", special) { s.visitMerchant(slot) }
+            }
+        } else if (g.merchantHere) TableText("幽商收 +3 以上的剑，可换本局永久签。", 16, ForgeSwatch.LedgerHotBrass.color)
     }
 }
 
@@ -167,7 +180,7 @@ private fun CommissionHint(g: ForgeGame, onAnvil: Boolean) {
 private fun MaterialChoice(s: ForgeSession, g: ForgeGame) {
     val held = Ore.entries.getOrNull(g.held)
     if (held != null) {
-        TableText("手中 · ${held.title}", 30, ForgeSwatch.LedgerHotBrass.color, true)
+        TableText("手中 · ${held.title}    /    ${g.method.title}", 27, ForgeSwatch.LedgerHotBrass.color, true)
         TableText(held.detail, 19)
         CommissionHint(g, onAnvil = false)
         TableText("靠近铁砧再松开握键或张开手指；远处也可点「放上铁砧」。", 17, ForgeSwatch.LedgerCoolAsh.color)
@@ -178,9 +191,18 @@ private fun MaterialChoice(s: ForgeSession, g: ForgeGame) {
         return
     }
     val focus = Ore.entries.getOrNull(s.selected)
-    TableText(focus?.let { "选料 · ${it.title}" } ?: "为这把剑选料", 29, bold = true)
+    TableRow {
+        ForgeMethod.entries.forEach { method ->
+            TableKey(method.title, method == g.method) { s.method(method) }
+        }
+        Spacer(Modifier.weight(1f))
+        if (g.blanks == 3 && !g.commissionPaid) {
+            TableKey(if (g.express) "已加急 · 改回普通" else "改接加急单", g.express, click = s::toggleRush)
+        } else TableText(if (g.express) "今日加急单" else "今日普通单", 16, ForgeSwatch.LedgerCoolAsh.color)
+    }
+    TableText("${g.method.detail}  ${g.tide.title} · ${g.tide.effect}", 16, ForgeSwatch.LedgerCoolAsh.color)
     CommissionHint(g, onAnvil = false)
-    TableText(focus?.detail ?: "看向或指向矿石，按住手柄握键或捏合取料。", 18, ForgeSwatch.LedgerHotBrass.color)
+    TableText(focus?.let { "选料 · ${it.title}    ${it.detail}" } ?: "看向或指向矿石，按住手柄握键或捏合取料。", 17, ForgeSwatch.LedgerParchment.color)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Ore.entries.forEachIndexed { index, ore ->
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -196,13 +218,13 @@ internal const val FRENZY_SIGN_WIDTH=420
 internal const val FRENZY_SIGN_HEIGHT=96
 
 @Composable
-internal fun AnvilFrenzy(remainingMs: Int, durationMs: Int) {
+internal fun AnvilFrenzy(remainingMs: Int, durationMs: Int, reduced: Boolean = false) {
     FrenzySignal(remainingMs,durationMs,true,PicoTheme.typography.bodyLarge,
-        Modifier.size(FRENZY_SIGN_WIDTH.dp,FRENZY_SIGN_HEIGHT.dp))
+        Modifier.size(FRENZY_SIGN_WIDTH.dp,FRENZY_SIGN_HEIGHT.dp), reduced)
 }
 
 @Composable
-private fun ForgeHeat(g: ForgeGame) {
+private fun ForgeHeat(g: ForgeGame, reduced: Boolean) {
     var previouslyActive by remember { mutableStateOf(g.isFrenzy) }
     var showExpiry by remember { mutableStateOf(false) }
     LaunchedEffect(g.isFrenzy) {
@@ -216,8 +238,8 @@ private fun ForgeHeat(g: ForgeGame) {
     if (g.isFrenzy) {
         TableRow {
             FrenzySignal(g.frenzyMs, g.frenzyDurationMs, false, PicoTheme.typography.bodyLarge,
-                Modifier.weight(1f).height(56.dp))
-            TableText("进贡 +${compactPoints(g.totalOfferValue)}  ·  售剑 +${compactPoints(g.value)} 金币", 16, ForgeSwatch.LedgerCoolAsh.color)
+                Modifier.weight(1f).height(56.dp), reduced)
+            TableText("进贡 +${compactPoints(g.totalOfferValue)}  ·  售剑 +${compactPoints(g.sellValue)} 金币", 16, ForgeSwatch.LedgerCoolAsh.color)
         }
         return
     }
@@ -240,7 +262,7 @@ private fun ForgeHeat(g: ForgeGame) {
             }
         }
         Spacer(Modifier.weight(1f))
-        TableText("进贡 +${compactPoints(g.totalOfferValue)}  ·  售剑 +${compactPoints(g.value)} 金币", 16, ForgeSwatch.LedgerCoolAsh.color)
+        TableText("进贡 +${compactPoints(g.totalOfferValue)}  ·  售剑 +${compactPoints(g.sellValue)} 金币", 16, ForgeSwatch.LedgerCoolAsh.color)
     }
 }
 
@@ -256,7 +278,19 @@ private fun ForgeReadings(s: ForgeSession, g: ForgeGame) {
             TableText(if (stage >= BladeStage.PATTERNED) "${stage.title} · ${g.look.styleName}" else stage.title,
                 15, ForgeSwatch.LedgerCoolAsh.color)
         }
+        TableText("${g.method.title}  ·  ${g.chain} 连", 17, ForgeSwatch.LedgerCoolAsh.color)
         TableText("剑值 ${compactPoints(g.value)}", 22, ForgeSwatch.LedgerHotBrass.color, true)
+    }
+    if (g.canQuench) TableRow {
+        TableText("淬印 −${g.quenchCost} 格", 16, ForgeSwatch.LedgerHotBrass.color, true)
+        TableKey("潮汐 · 挡一次损伤或损毁") { s.quench(Temper.TIDE) }
+        TableKey("赤日 · +${30+5*g.count(Relic.SUNSTONE)}%  损伤签 +3") { s.quench(Temper.SUN) }
+    } else if (g.temper != Temper.NONE) {
+        TableText(when {
+            g.ward -> "潮汐护印 · 下次损伤或损毁时抵挡一次"
+            g.temper == Temper.SUN -> "赤日金印 · 剑值已提升，损伤签 +3"
+            else -> "潮汐护印 · 已替你挡过一次"
+        }, 16, ForgeSwatch.LedgerHotBrass.color)
     }
     val guide = when {
         blank && s.assistedSwing -> "首锤定形。瞄准剑胚后点「辅助落锤」，也可直接挥锤。"
@@ -272,7 +306,7 @@ private fun ForgeReadings(s: ForgeSession, g: ForgeGame) {
     val bloom = compactPoints(g.projectedValue(Mark.BLOOM, false))
     val aimedBloom = compactPoints(g.projectedValue(Mark.BLOOM, true))
     TableText("剑值［基础 → 精准］    成功 $rise → $aimedRise    大成功 $bloom → $aimedBloom", 16, ForgeSwatch.LedgerCoolAsh.color)
-    val lot = g.strikeLot(s.spotLocked)
+    val lot = g.strikeLot(s.spotLocked, eyeHammer = s.spotLocked && !s.assistedSwing)
     TableRow {
         Mark.entries.forEach { mark ->
             Column(Modifier.weight(1f)) {
@@ -305,9 +339,10 @@ private fun DayBell(s: ForgeSession, g: ForgeGame) {
     val paid = g.tribute >= g.quota
     TableText(if (paid) "今日贡额已齐" else "今天的贡盘不足", 30, bold = true)
     TableText(
-        if (paid) "超额 ${compactPoints(g.tribute - g.quota)} 贡值。敲钟后按 70% 结为 ${compactPoints(g.surplusPayout)} 金币。"
+        if (paid) "超额 ${compactPoints(g.tribute - g.quota)} 贡值。敲钟后按 ${g.surplusPercent}% 结为 ${compactPoints(g.surplusPayout)} 金币。"
         else "还差 ${points(g.quota - g.tribute)} 点。敲钟将增加一格龙怒；三格会终止契约。"
     )
+    TableText("工会印章 +${g.bellStamps}    ·    最长精准连击 ${g.longestChain} 锤", 17, ForgeSwatch.LedgerHotBrass.color)
     val orderResult = if (g.commissionPaid) "已交付" else "未交，敲钟后到期"
     TableText("今日委托「${g.commission.title}」$orderResult    ·    累计精准 ${g.precisionHits} 锤", 17, ForgeSwatch.LedgerHotBrass.color)
     if (g.blanks > 0) TableText("尚有 ${g.blanks} 枚剑胚，敲钟后随本日一同结清。", 17, ForgeSwatch.LedgerCoolAsh.color)
@@ -319,9 +354,10 @@ private fun DayBell(s: ForgeSession, g: ForgeGame) {
 
 @Composable
 private fun DragonSeal(s: ForgeSession, g: ForgeGame) {
-    TableText("守印巨龙", 30, bold = true)
-    TableText("击破 ${workNames[g.rune]} 上的契印", 24, ForgeSwatch.LedgerHotBrass.color, true)
-    TableText("余印 ${g.dragonHp}    护盾 ${g.shields} / 3", 18, ForgeSwatch.LedgerCoolAsh.color)
+    TableText(if (g.dragonAwake) "龙灵苏醒 · 双重印记" else "守印巨龙", 28, bold = true)
+    val step = if (g.waitingForSeal) "回响 2/2" else if (g.dragonAwake) "起印 1/2" else "破印"
+    TableText("$step    ·    点亮${workNames[g.rune]}上的契印", 24, ForgeSwatch.LedgerHotBrass.color, true)
+    TableText("余印 ${g.dragonHp}    护盾 ${g.shields} / 3    连解三印恢复护盾 ${g.sealChain} / 3", 18, ForgeSwatch.LedgerCoolAsh.color)
     TableRow {
         workNames.forEachIndexed { i, name ->
             TableKey(name, accent = g.rune == i) { s.action(i) }
@@ -339,10 +375,11 @@ private fun ContractEnd(s: ForgeSession, g: ForgeGame) {
     }
     TableText(title, 32, ForgeSwatch.LedgerHotBrass.color, true)
     TableText(g.last, 20)
-    TableText("委托 ${g.commissionsCompleted} 单    酬金 +${points(g.commissionEarnings)}", 18, ForgeSwatch.LedgerHotBrass.color)
+    TableText("委托 ${g.commissionsCompleted} 单    加急 ${g.rushOrders} 单    酬金 +${compactPoints(g.commissionEarnings)}", 18, ForgeSwatch.LedgerHotBrass.color)
+    TableText("最长精准 ${g.longestChain} 连    眼动精准 ${g.eyesOnSteel} 锤    ${if (g.phase == Phase.FREED) "解印奖励 +3 枚工会印章" else "工会印章 ${s.account.guild.stamps} 枚"}", 17, ForgeSwatch.LedgerCoolAsh.color)
     TableText("最高剑值 ${points(g.best)}    累计进贡 ${points(g.lifetime)}    总锤数 ${g.totalStrikes}    精准 ${g.precisionHits}", 17, ForgeSwatch.LedgerCoolAsh.color)
     TableRow {
-        if (g.days == 24 && g.phase == Phase.WON) TableKey("挑战守印巨龙", true, click = s::dragon)
+        if (g.days != 3 && g.phase == Phase.WON) TableKey("挑战守印巨龙", true, click = s::dragon)
         if (g.days == 24 && g.phase != Phase.LOST) TableKey("续签无尽", click = s::endless)
         if (g.phase == Phase.LOST) TableKey("重开契约", true) { s.start(g.days) }
         TableKey("回到首页", click = s::home)

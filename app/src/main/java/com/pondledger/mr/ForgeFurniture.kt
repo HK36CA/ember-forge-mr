@@ -37,224 +37,266 @@ private const val PATINA = 0x647B73
 private const val SLATE = 0x393D40
 
 internal object ForgeFurniture {
-    val finishes=mapOf(OAK to ForgeFinish.OAK, CUT_WOOD to ForgeFinish.OAK, END_CAP to ForgeFinish.HICKORY,
+    val finishes = mapOf(
+        OAK to ForgeFinish.OAK, CUT_WOOD to ForgeFinish.OAK, END_CAP to ForgeFinish.HICKORY,
         BLACK_IRON to ForgeFinish.BLUED, WROUGHT to ForgeFinish.IRON, STEEL to ForgeFinish.STEEL,
         COPPER to ForgeFinish.COPPER, BRASS to ForgeFinish.BRASS, LEATHER to ForgeFinish.LEATHER,
-        FELT to ForgeFinish.FELT, PATINA to ForgeFinish.ENAMEL, 0x955D40 to ForgeFinish.OAK,
-        0x48535A to ForgeFinish.FIREBRICK)
-    fun benchTop() = FurnitureGeometry().apply {
-        // Five solid oak boards sit between transverse end caps. A dark base is visible inside the seams.
-        block(0f,-.027f,0f,.968f,.012f,.548f,SLATE,.003f)
-        val span=.854f
-        repeat(5){i->
-            block(0f,-.015f,(i-2)*.1115f,span,.030f,.1099f,OAK,.0026f)
+        FELT to ForgeFinish.FELT, PATINA to ForgeFinish.ENAMEL, SLATE to ForgeFinish.SLATE
+    )
+
+    /** These four pads are also the upper joints for the floor trestles. */
+    private fun FurnitureGeometry.feet(kind: FurnitureId, shoulder: Float) {
+        val footprint = requireNotNull(furnitureFootprint(kind))
+        val r = if (kind == FurnitureId.BENCH) .029f else .020f
+        val bottom = footprint.bottom
+        for (u in listOf(-1,1)) for (v in listOf(-1,1)) {
+            val x = u*(footprint.halfWidth-r)
+            val z = v*(footprint.halfDepth-r)
+            turn(x,0f,z,8,Turn(bottom,r,BLACK_IRON),Turn(bottom+(shoulder-bottom)*.42f,r,COPPER),
+                Turn(shoulder,r*.79f,BLACK_IRON))
         }
-        for(side in listOf(-1f,1f)){
-            block(side*.4595f,-.016f,0f,.061f,.032f,.56f,END_CAP,.0035f)
-            for(z in listOf(-.207f,.207f)){
-                block(side*.444f,-.0001f,z,.013f,.001f,.013f,CUT_WOOD,.001f)
+    }
+
+    fun benchTop() = FurnitureGeometry().apply {
+        // Edge-grain work block with transverse breadboard ends and a split tool well.
+        cutPanel(0f,0f,-.028f,.959f,.541f,.036f,BLACK_IRON,.049f,true)
+        repeat(7) { i ->
+            val x = (i-3)*.122f
+            block(x,-.015f,0f,.1208f,.030f,.527f,if(i%2==0) OAK else CUT_WOOD,.003f)
+        }
+        for (s in listOf(-1,1)) {
+            cutPanel(.451f*s,0f,.001f,.077f,.558f,.048f,END_CAP,.018f,true)
+            cutPanel(.452f*s,0f,.0021f,.039f,.398f,.004f,BLACK_IRON,.016f,true)
+            for (z in listOf(-.117f,.0f,.117f)) {
+                turn(.452f*s,.001f,z,8,Turn(0f,.009f,BRASS),Turn(.003f,.007f,BRASS))
+            }
+            block(0f,-.021f,s*.269f,.842f,.043f,.019f,OAK,.003f)
+            block(0f,-.019f,s*.278f,.795f,.008f,.003f,BRASS,.0005f)
+            for (v in listOf(-1,1)) {
+                val x = s*.433f
+                val z = v*.226f
+                cutPanel(x,z,.0029f,.073f,.078f,.005f,BLACK_IRON,.015f,true)
+                block(x,-.071f,z,.078f,.030f,.079f,OAK,.004f)
             }
         }
-        // The nominal four pad contacts stay at their original support-plane coordinates.
-        for(x in listOf(-.433f,.433f))for(z in listOf(-.226f,.226f)){
-            block(x,-.098f,z,.062f,.036f,.052f,BLACK_IRON,.004f)
-        }
-        for(z in listOf(-.252f,.252f))block(0f,-.055f,z,.948f,.056f,.034f,OAK,.004f)
-        for(x in listOf(-.455f,.455f))block(x,-.055f,0f,.036f,.056f,.476f,OAK,.003f)
+        cutPanel(0f,0f,-.054f,.922f,.504f,.030f,OAK,.030f,true)
+        // A recessed iron tool rest behind the anvil. The tong hinge lands at x=.221, z=-.180.
+        cutPanel(.264f,-.191f,.003f,.333f,.094f,.004f,BLACK_IRON,.018f,true)
+        for (x in listOf(.14f,.376f)) block(x,.005f,-.18f,.010f,.007f,.077f,BRASS)
+        feet(FurnitureId.BENCH,-.080f)
     }
 
     fun benchTrim() = FurnitureGeometry().apply {
-        // A lipped drawer has a shadow recess and a separate face; its central pull uses the edit handle.
-        block(0f,-.054f,.269f,.546f,.052f,.010f,BLACK_IRON,.003f)
-        block(0f,-.054f,.275f,.531f,.045f,.014f,CUT_WOOD,.0035f)
-        for (side in listOf(-1f,1f)) {
-            block(side*.453f,-.042f,.269f,.065f,.068f,.020f,WROUGHT,.005f)
-            block(side*.480f,-.040f,.237f,.014f,.069f,.074f,WROUGHT,.004f)
-            for(z in listOf(.213f,.250f))block(side*.486f,-.040f,z,.004f,.010f,.010f,COPPER,.001f)
-            for(x in listOf(.434f,.464f))block(side*x,-.042f,.280f,.009f,.009f,.004f,COPPER,.001f)
-            block(side*.228f,-.054f,.284f,.024f,.025f,.004f,BRASS,.002f)
-            block(side*.228f,-.054f,.2865f,.012f,.003f,.0015f,BLACK_IRON,.0004f)
+        cutPanel(0f,-.056f,.264f,.904f,.064f,.055f,BLACK_IRON,.016f)
+        cutPanel(0f,-.055f,.272f,.454f,.058f,.024f,OAK,.012f)
+        cutPanel(0f,-.055f,.277f,.383f,.042f,.010f,CUT_WOOD,.011f)
+        for (s in listOf(-1,1)) {
+            val x = s*.331f
+            cutPanel(x,-.054f,.269f,.189f,.057f,.029f,END_CAP,.010f)
+            cutPanel(x,-.054f,.275f,.137f,.037f,.013f,BLACK_IRON,.016f)
+            arcade(x,-.053f,.287f,.041f,.013f,.005f,.014f,BRASS,8,start=kotlin.math.PI,end=2*kotlin.math.PI)
+            for (v in listOf(-1,1)) {
+                turn(x+v*.038f,-.053f,.271f,8,
+                    Turn(0f,.009f,BRASS),Turn(.017f,.006f,COPPER),facesFront=true)
+                cutPanel(s*.448f,-.041f,v*.267f+.010f,.074f,.081f,.022f,WROUGHT,.017f)
+                turn(s*.438f,-.045f,v*.276f-.004f,8,
+                    Turn(0f,.012f,BLACK_IRON),Turn(.009f,.008f,BRASS),facesFront=true)
+            }
         }
     }
 
-    fun benchTongs()=FurnitureGeometry().apply{
-        // Opposed reins, rounded knuckle and inward jaw tips sit on the back of the bench.
-        for(side in listOf(-1f,1f)){
-            val rivet=Point(.221f,.013f,-.180f)
-            val elbow=Point(.178f,.015f,-.180f+side*.017f)
-            strut(Point(.386f,.011f,-.180f+side*.023f),rivet,.011f,.010f,WROUGHT)
-            strut(rivet,elbow,.014f,.012f,BLACK_IRON)
-            strut(elbow,Point(.153f,.012f,-.180f+side*.006f),.012f,.010f,STEEL)
+    fun benchTongs() = FurnitureGeometry().apply {
+        // One rein passes above the other at the brass rivet.
+        for (side in listOf(-1f,1f)) {
+            val joint = Point(.221f,.013f+side*.003f,-.180f)
+            val bend = Point(.306f,.013f,-.180f+side*.021f)
+            val grip = Point(.399f,.013f,-.180f+side*.027f)
+            val knee = Point(.173f,.013f,-.180f-side*.025f)
+            val tooth = Point(.135f,.013f,-.180f-side*.008f)
+            pin(joint,bend,.0055f,WROUGHT,8)
+            pin(bend,grip,.005f,STEEL,8)
+            pin(bend+(grip-bend)*.14f,grip,.0072f,LEATHER,8)
+            pin(joint,knee,.006f,BLACK_IRON,8)
+            strut(knee,tooth,.011f,.013f,WROUGHT)
+            pin(tooth,Point(.125f,.012f,-.180f-side*.003f),.005f,STEEL)
         }
     }
 
     fun tray() = FurnitureGeometry().apply {
-        val foot=furnitureFootprint(FurnitureId.TRAY)!!
-        for (x in listOf(-.261f,.261f)) for (z in listOf(-.1123f,.1123f)){
-            block(x,foot.bottom+.005f,z,.054f,.010f,.0584f,BLACK_IRON)
+        // Three brass-lined octagonal assay cups with open, low front rims.
+        cutPanel(0f,0f,.002f,.637f,.329f,.031f,OAK,.029f,true)
+        cutPanel(0f,0f,.006f,.609f,.297f,.012f,BLACK_IRON,.033f,true)
+        feet(FurnitureId.TRAY,-.027f)
+        for (s in listOf(-1,1)) {
+            val flank = listOf(-.014f to .133f,-.014f to -.147f,.092f to -.147f,
+                .090f to -.099f,.044f to .105f,.031f to .139f)
+            cheek(s*.308f,.026f,flank,END_CAP)
+            pin(Point(s*.309f,.093f,-.125f),Point(s*.309f,.041f,.123f),.005f,BRASS)
         }
-        block(0f,-.015f,0f,.635f,.030f,.332f,OAK,.005f)
-        block(0f,.001f,0f,.630f,.006f,.329f,BLACK_IRON,.002f)
-        val sideProfile=listOf(-.015f to .156f,-.015f to -.158f,.096f to -.158f,
-            .096f to -.129f,.056f to .114f,.051f to .156f)
-        for (side in listOf(-1f,1f)) {
-            cheek(side*.307f,.029f,sideProfile,OAK)
-            strut(Point(side*.307f,.094f,-.131f),Point(side*.307f,.056f,.114f),.031f,.006f,BRASS,.001f)
-            for(z in listOf(-.135f,.136f)){
-                block(side*.315f,.009f,z,.012f,.042f,.028f,BLACK_IRON,.002f)
-                block(side*.321f,.011f,z,.003f,.009f,.009f,COPPER,.001f)
-            }
-        }
-        block(0f,.037f,-.151f,.596f,.101f,.018f,OAK,.004f)
-        block(0f,.089f,-.151f,.596f,.007f,.021f,BRASS,.0015f)
-        block(0f,.012f,.153f,.611f,.046f,.022f,OAK,.003f)
-        block(0f,.0355f,.153f,.613f,.006f,.023f,CUT_WOOD,.001f)
-        val divider=listOf(.002f to .146f,.002f to -.146f,.075f to -.146f,.072f to -.120f,
-            .043f to .109f,.038f to .146f)
-        for (x in listOf(-.099f,.099f)){
-            cheek(x,.014f,divider,BLACK_IRON)
-            strut(Point(x,.073f,-.128f),Point(x,.043f,.110f),.016f,.004f,COPPER,.0008f)
-        }
-        val liners=listOf(LEATHER,FELT,BLACK_IRON)
-        val badges=listOf(STEEL,BRASS,PATINA)
+        block(0f,.043f,-.142f,.590f,.092f,.030f,OAK,.005f)
+        block(0f,.023f,.147f,.599f,.048f,.030f,OAK,.004f)
         for ((i,p) in trayOreTargets.withIndex()) {
-            block(p.x,.012f,0f,.174f,.017f,.247f,liners[i],.006f)
-            block(p.x,.018f,.166f,.083f,.033f,.005f,BLACK_IRON,.003f)
-            for(side in listOf(-1,1))block(p.x+side*.032f,.018f,.1694f,.0044f,.0044f,.002f,COPPER,.0006f)
-            repeat(i+1){n->
-                block(p.x+(n-i*.5f)*.013f,.018f,.1695f,.0065f,.013f,.002f,badges[i],.0007f)
+            val x=p.x
+            val cloth = listOf(LEATHER,FELT,BLACK_IRON)[i]
+            cutPanel(x,0f,.017f,.186f,.241f,.014f,END_CAP,.033f,true)
+            turn(x,0f,0f,12,Turn(.015f,.084f,BLACK_IRON),Turn(.022f,.087f,COPPER),
+                Turn(.032f,.084f,BRASS),Turn(.033f,.077f,BLACK_IRON),
+                Turn(.021f,.068f,cloth),Turn(.021f,.064f,cloth))
+            cutPanel(x,.068f,-.122f,.176f,.080f,.024f,BLACK_IRON,.022f)
+            arcade(x,.066f,-.117f,.059f,.044f,.006f,.010f,BRASS,10)
+            cutPanel(x,.024f,.166f,.134f,.046f,.008f,BLACK_IRON,.012f)
+            for (j in 0..i) {
+                val cx=x+(j-i*.5f)*.025f
+                relief(listOf(cx-.009f to .024f,cx to .012f,cx+.009f to .024f,cx to .036f),
+                    .169f,.005f,listOf(STEEL,BRASS,PATINA)[i])
             }
+        }
+        for (x in listOf(-.099f,.099f)) {
+            cheek(x,.012f,listOf(.004f to .136f,.004f to -.143f,.084f to -.143f,.040f to .136f),WROUGHT)
+            pin(Point(x,.080f,-.125f),Point(x,.042f,.136f),.0045f,COPPER)
         }
     }
 
-    fun sideTable(kind:FurnitureId)=FurnitureGeometry().apply{
-        val shape=furnitureEnvelope(kind)
-        val foot=furnitureFootprint(kind)!!
-        val w=shape.halfX*2
-        val d=shape.halfZ*2
-        val stone=kind==FurnitureId.RELIC
-        val top=if(stone)0x48535A else 0x955D40
-        block(0f,-.020f,0f,w,.040f,d,top,.009f)
-        block(0f,-.044f,0f,w-.012f,.010f,d-.012f,if(stone)0xA07452 else COPPER)
-        block(0f,-.058f,0f,w-.028f,.026f,d-.028f,if(stone)BLACK_IRON else OAK)
-        for(sx in listOf(-1,1))for(sz in listOf(-1,1)){
-            block(sx*(foot.halfWidth-.02f),(foot.bottom-.068f)/2,sz*(foot.halfDepth-.02f),.04f,-.068f-foot.bottom,.04f,BLACK_IRON)
-            block(sx*(shape.halfX-.025f),.003f,sz*(shape.halfZ-.025f),.032f,.006f,.032f,COPPER)
+    fun sideTable(kind: FurnitureId) = FurnitureGeometry().apply {
+        val env = furnitureEnvelope(kind)
+        val w = env.halfX*2
+        val d = env.halfZ*2
+        val relic = kind==FurnitureId.RELIC
+        val top = if (relic) SLATE else OAK
+        val clip = if (relic) .060f else .032f
+        cutPanel(0f,0f,-.046f,w-.018f,d-.015f,.023f,END_CAP,clip,true)
+        cutPanel(0f,0f,-.035f,w-.007f,d-.008f,.016f,BRASS,clip,true)
+        cutPanel(0f,0f,-.004f,w,d,.035f,top,clip,true)
+        cutPanel(0f,0f,-.0016f,w-.030f,d-.030f,.005f,COPPER,clip*.78f,true)
+        cutPanel(0f,0f,0f,w-.043f,d-.043f,.004f,top,clip*.69f,true)
+        for (s in listOf(-1,1)) {
+            cutPanel(s*w*.297f,-.037f,env.halfZ+.001f,w*.258f,.044f,.022f,BLACK_IRON,.014f)
+            for (j in -1..1)
+                turn(s*w*.298f+j*.024f,-.037f,env.halfZ+.0005f,8,
+                    Turn(0f,.006f,BRASS),Turn(.005f,.005f,BRASS),facesFront=true)
         }
-        if(stone){
-            for(s in listOf(-1,1)){
-                block(s*.21f,.012f,0f,.025f,.024f,d-.07f,BLACK_IRON)
-                for(i in -2..2)block(s*.211f,.025f,i*.061f,.019f,.003f,.023f,0x77AD9D)
+        if (relic) {
+            for (s in listOf(-1,1)) {
+                val x=s*.206f
+                cutPanel(x,0f,.005f,.040f,.344f,.012f,BLACK_IRON,.017f,true)
+                for (i in -2..2) {
+                    val z = i*.055f
+                    relief(listOf(x-.011f to z,x to z-.019f,x+.011f to z,x to z+.019f),
+                        .007f,.004f,PATINA,true)
+                }
             }
-        }else{
-            block(0f,.002f,.147f,.350f,.004f,.034f,BLACK_IRON)
-            for(i in -6..6)block(i*.023f,.005f,.148f,.003f,.003f,if(i%3==0).022f else .014f,COPPER)
+            arcade(0f,0f,.002f,.181f,.181f,.006f,.005f,BRASS,40,end=2*kotlin.math.PI,horizontal=true)
+        } else {
+            cutPanel(0f,.015f,.0015f,.331f,.322f,.004f,LEATHER,.063f,true)
+            arcade(0f,.015f,.003f,.157f,.157f,.003f,.003f,BRASS,32,end=2*kotlin.math.PI,horizontal=true)
+            for (i in -3..3) {
+                val t=i*.253f
+                val u=kotlin.math.sin(t)
+                val v=kotlin.math.cos(t)
+                pin(Point(u*.145f,.0035f,.015f+v*.145f),Point(u*.157f,.0035f,.015f+v*.157f),.001f,COPPER,5)
+            }
         }
+        feet(kind,-.063f)
     }
 
-    /** Local y=0 meets the four load pads. The runtime sizes the legs to a single floor plane. */
-    fun stand(kind:FurnitureId)=FurnitureGeometry().apply{
-        val pad=furnitureFootprint(kind)!!
-        val bench=kind==FurnitureId.BENCH
-        val stone=kind==FurnitureId.RELIC
-        val profile=if(bench).065f else if(stone).058f else .044f
-        val x=pad.halfWidth-profile/2
-        val z=pad.halfDepth-profile/2
-        for(sx in listOf(-1,1))for(sz in listOf(-1,1)){
-            block(sx*x,-.5f,sz*z,profile,1f,profile,if(stone)BLACK_IRON else OAK,.004f)
-            block(sx*x,-.951f,sz*z,profile+.005f,.094f,profile+.005f,BLACK_IRON)
-            block(sx*x,-.123f,sz*z,profile+.002f,.032f,profile+.002f,COPPER)
-        }
-        for(sz in listOf(-1,1))block(0f,-.070f,sz*z,2*x,.115f,profile*.70f,if(stone)BLACK_IRON else CUT_WOOD)
-        for(sx in listOf(-1,1)){
-            block(sx*x,-.063f,0f,profile*.72f,.100f,2*z,if(stone)BLACK_IRON else OAK)
-            block(sx*x,-.695f,0f,profile*.75f,.060f,2*z,if(stone)BLACK_IRON else OAK)
-            // Each rail meets a leg with a visible shoulder and square peg.
-            for(sz in listOf(-1,1)){
-                val near=Point(sx*x,-.28f,sz*z)
-                val upper=Point(sx*(x-minOf(.110f,x*.55f)),-.098f,sz*z)
-                strut(near,upper,profile*.52f,profile*.63f,if(stone)WROUGHT else OAK,.002f)
-                block(sx*x,-.074f,sz*(z+profile*.49f),profile*.24f,.020f,.005f,if(stone)COPPER else END_CAP,.001f)
+    /** Unit-height timber trestles, sized to the floor by the room owner. */
+    fun stand(kind: FurnitureId) = FurnitureGeometry().apply {
+        val pad = requireNotNull(furnitureFootprint(kind))
+        val big = kind==FurnitureId.BENCH
+        val r = if (big) .044f else .032f
+        val x = pad.halfWidth-r
+        val z = pad.halfDepth-r
+        for (s in listOf(-1,1)) {
+            val u=s*x
+            block(u,-.044f,0f,r*2.17f,.088f,pad.halfDepth*2,END_CAP,.008f)
+            block(u,-.942f,0f,r*2.14f,.092f,pad.halfDepth*2,OAK,.008f)
+            for (v in listOf(-1,1)) {
+                val w=v*z
+                // Pinned oak frame with waisted posts and individual boots.
+                turn(u,0f,w,8,Turn(-1f,r*1.09f,BLACK_IRON),Turn(-.925f,r*1.09f,BRASS),
+                    Turn(-.914f,r*1.09f,OAK),Turn(-.81f,r*.9f,END_CAP),Turn(-.763f,r*1.05f,OAK),
+                    Turn(-.31f,r*.75f,BRASS),Turn(-.282f,r*.78f,END_CAP),
+                    Turn(-.204f,r*1.02f,OAK),Turn(-.071f,r*1.02f,BLACK_IRON))
+                strut(Point(u,-.345f,w),Point(u*.60f,-.088f,w),r*.78f,r*1.05f,OAK,.004f)
+                pin(Point(u,-.283f,w),Point(u,-.283f,w+v*r*.93f),.009f,BRASS)
             }
+            block(0f,-.064f,s*z,x*2,.080f,r*1.38f,OAK,.005f)
+            block(u,-.688f,0f,r*1.35f,.069f,z*2,END_CAP,.005f)
         }
-        if(kind==FurnitureId.TRAY || stone){
-            for(i in 0..2)block(0f,-.68f,(i-1)*z*.67f,2*x,.034f,z*.65f,if(stone)BLACK_IRON else CUT_WOOD)
-            // Low open parts bin on the shelf, with visible bottom and cheeks rather than featureless cubes.
-            val width=2*x*.64f
-            block(-x*.18f,-.648f,0f,width,.024f,z,if(stone)WROUGHT else OAK)
-            for(side in listOf(-1,1)){
-                block(-x*.18f,-.610f,side*z*.48f,width,.085f,.013f,if(stone)BLACK_IRON else OAK)
-                block(-x*.18f+side*(width*.5f-.009f),-.609f,0f,.018f,.088f,z,if(stone)WROUGHT else END_CAP)
+        val shelf = kind==FurnitureId.TRAY || kind==FurnitureId.RELIC
+        if (shelf) {
+            for (j in -1..1) block(0f,-.663f,j*z*.65f,x*2,.038f,z*.62f,OAK,.003f)
+            // Two shallow drawers hang from a shared carcass under the shelf.
+            cutPanel(0f,-.737f,z*.84f,x*1.54f,.113f,z*1.68f,END_CAP,.018f)
+            for (s in listOf(-1,1)) {
+                cutPanel(s*x*.363f,-.741f,z*.86f,x*.677f,.089f,.022f,BLACK_IRON,.012f)
+                turn(s*x*.363f,-.741f,z*.86f,8,Turn(0f,.014f,BRASS),Turn(.017f,.009f,COPPER),
+                    Turn(.027f,.016f,BRASS),facesFront=true)
             }
-        }else{
-            block(0f,-.695f,-z*.55f,2*x,.059f,profile,if(bench)OAK else BRASS)
-            for(sx in listOf(-1,1))
-                block(sx*x,-.698f,-z*.55f,profile*1.22f,.074f,profile*.66f,BLACK_IRON)
+        } else {
+            block(0f,-.688f,-z*.55f,2*x+.043f,.084f,r*1.46f,END_CAP,.006f)
+            for (s in listOf(-1,1)) {
+                strut(Point(s*x,-.688f,-z*.55f),Point(s*x*.53f,-.092f,-z),r*.81f,r*.82f,OAK,.004f)
+                cutPanel(s*x,-.688f,-z*.55f+r,.070f,.098f,.028f,BLACK_IRON,.013f)
+            }
         }
     }
 
     fun boardTrim() = FurnitureGeometry().apply {
-        val w=BOARD_TRIM_WIDTH
-        val h=BOARD_TRIM_HEIGHT
-        // The front lip lives outside the panel. The back has its own recessed layer and two stiffeners.
-        block(0f,0f,-.020f,w+.014f,h+.015f,.012f,BLACK_IRON,.004f)
-        block(0f,0f,-.026f,w-.021f,h-.024f,.005f,WROUGHT,.002f)
-        for (sign in listOf(-1f,1f)) {
-            block(0f,sign*(h*.5f+.0036f),-.008f,w+.013f,.0093f,.018f,BLACK_IRON,.002f)
-            block(0f,sign*(h*.5f+.0062f),.002f,w+.011f,.0048f,.005f,BRASS,.001f)
-            block(sign*(w*.5f+.0036f),0f,-.008f,.0093f,h+.012f,.018f,BLACK_IRON,.002f)
-            block(sign*(w*.5f+.0062f),0f,.002f,.0048f,h+.013f,.005f,BRASS,.001f)
-            block(sign*w*.29f,0f,-.030f,.012f,h-.042f,.008f,BLACK_IRON)
-            for (sy in listOf(-1f,1f)) {
-                val x=sign*(w*.5f+.0042f)
-                val y=sy*(h*.5f+.0042f)
-                block(x-sign*.014f,y,.0043f,.037f,.009f,.006f,COPPER,.0015f)
-                block(x,y-sy*.013f,.0043f,.009f,.035f,.006f,COPPER,.0015f)
-                block(x-sign*.013f,y,.0078f,.0047f,.0047f,.0018f,BLACK_IRON,.0005f)
+        val u = BOARD_TRIM_WIDTH*.5f
+        val v = BOARD_TRIM_HEIGHT*.5f
+        cutPanel(0f,0f,-.014f,2*u+.018f,2*v+.018f,.011f,END_CAP,.008f)
+        for (s in listOf(-1,1)) {
+            val x = s*(u+.0048f)
+            val y = s*(v+.0048f)
+            block(x,0f,-.006f,.008f,2*v+.010f,.023f,BLACK_IRON)
+            block(0f,y,-.006f,2*u+.010f,.008f,.023f,BLACK_IRON)
+            rail(0f,y,.0056f,2*u-.018f,.0027f,BRASS,8)
+            pin(Point(x,-v+.014f,.0056f),Point(x,v-.014f,.0056f),.0027f,BRASS)
+            for (vs in listOf(-1,1)) {
+                val sy = vs*(v+.0045f)
+                cutPanel(x-s*.015f,sy,.008f,.039f,.008f,.012f,BRASS,.003f)
+                cutPanel(x,sy-vs*.015f,.0088f,.008f,.039f,.012f,BRASS,.003f)
+                turn(x,sy,.0085f,8,Turn(0f,.0037f,BLACK_IRON),Turn(.003f,.0027f,COPPER),facesFront=true)
             }
         }
     }
 
     fun handle(kind: FurnitureId) = FurnitureGeometry().apply {
-        val span=when(kind){FurnitureId.BENCH->.20f;FurnitureId.BOARD->.144f;else->.16f}
-        val radius=if(kind==FurnitureId.BOARD) .009f else .012f
-        val hookDepth=when(kind){FurnitureId.BENCH->.046f;FurnitureId.TRAY->.045f;else->.033f}
-        val anchorY=if(kind==FurnitureId.BOARD) .030f else -.003f
-        for (sign in listOf(-1f,1f)) {
-            val x=sign*(span*.5f+.002f)
-            block(x,anchorY,-hookDepth,.025f,.031f,.006f,BLACK_IRON,.0025f)
-            block(x,anchorY+.0095f,-hookDepth+.0045f,.006f,.006f,.003f,BRASS,.0008f)
-            val shoulder=Point(x,anchorY,-hookDepth+.004f)
-            val elbow=Point(x,-.002f,-hookDepth*.62f)
-            strut(shoulder,elbow,.013f,.011f,COPPER,.0018f)
-            strut(elbow,Point(x,0f,0f),.014f,.013f,COPPER,.0018f)
-            rail(x,0f,0f,.016f,radius+.0025f,BRASS)
+        val board = kind==FurnitureId.BOARD
+        val span = when (kind) { FurnitureId.BENCH->.20f; FurnitureId.BOARD->.144f; else->.16f }
+        val r = if (board) .008f else .010f
+        val offset = when(kind) {
+            FurnitureId.BENCH -> .046f
+            FurnitureId.TRAY -> .045f
+            else -> .033f
         }
-        rail(0f,0f,0f,span,radius,LEATHER,18)
-        for (side in listOf(-1f,1f)){
-            rail(side*(span*.5f-.016f),0f,0f,.004f,radius+.0015f,COPPER)
+        val centerY = if (board) .030f else -.003f
+        for (s in listOf(-1,1)) {
+            val x = s*span*.5f
+            cutPanel(x,centerY,-offset+.006f,.030f,.035f,.010f,BLACK_IRON,.009f)
+            val step = Point(x+s*.005f,centerY*.35f,-offset*.52f)
+            pin(Point(x,centerY,-offset+.002f),step,r*.73f,COPPER)
+            pin(step,Point(x,0f,0f),r*.71f,COPPER)
+            rail(x,0f,0f,.020f,r+.003f,BRASS,10)
+            rail(x-s*.015f,0f,0f,.005f,r+.0016f,BLACK_IRON,10)
         }
-        for (j in -2..2)rail(j*span*.105f,0f,0f,.0018f,radius+.0006f,SEAM)
+        rail(0f,0f,0f,span,r,LEATHER,12)
+        for (i in -2..2) rail(i*span*.117f,0f,0f,.0015f,r+.0006f,SEAM,8)
     }
 
-    /** Open corners outline the selected solid while leaving materials and controls visible. */
     fun outline(kind: FurnitureId) = FurnitureGeometry().apply {
-        val tint=0x7BE4CD
-        val envelope=furnitureEnvelope(kind)
-        val halfWidth=envelope.halfX+.011f
-        val radius=if(kind==FurnitureId.BOARD)BOARD_TRIM_HEIGHT/2+.018f else envelope.halfZ+.011f
-        val leg=if(kind==FurnitureId.TRAY) .026f else .045f
-        for(xSign in listOf(-1f,1f))for(s in listOf(-1f,1f)) {
-            val x=halfWidth*xSign
-            if(kind==FurnitureId.BOARD) {
-                block(x-leg*.5f*xSign,s*radius,.007f,leg,.004f,.004f,tint)
-                block(x,s*(radius-leg*.5f),.007f,.004f,leg,.004f,tint)
-            }else{
-                val baseline=if(kind==FurnitureId.TRAY) -.013f else -.020f
-                block(x-leg*.5f*xSign,baseline,s*radius,leg,.004f,.004f,tint)
-                block(x,baseline,s*(radius-leg*.5f),.004f,.004f,leg,tint)
-                block(x,baseline+.009f,s*radius,.004f,.018f,.004f,tint)
-            }
+        val env=furnitureEnvelope(kind)
+        val board=kind==FurnitureId.BOARD
+        val dz=if(board) BOARD_TRIM_HEIGHT/2+.016f else env.halfZ+.012f
+        val length=if(kind==FurnitureId.TRAY) .029f else .044f
+        for (s in listOf(-1,1)) for (v in listOf(-1,1)) {
+            val x=s*(env.halfX+.013f)
+            val bend=if(board) Point(x,v*dz,.010f) else Point(x,-.017f,v*dz)
+            val end=if(board) Point(x,v*(dz-length),.010f) else Point(x,-.017f,v*(dz-length))
+            pin(bend+Point(-s*length,0f,0f),bend,.0025f,0x7BE4CD,6)
+            pin(bend,end,.0025f,0x7BE4CD,6)
+            pin(bend,bend+Point(0f,.012f,.004f),.0038f,0xFFDA84,6)
         }
     }
 }

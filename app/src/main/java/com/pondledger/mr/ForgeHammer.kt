@@ -49,7 +49,7 @@ internal class ForgeHammer(root: Entity, private val echo: Boolean = false,
 
     init {
         try {
-            for ((finish, batch) in hammerGeometry(headStyle)) {
+            for ((finish, batch) in hammerGeometry(headStyle, pattern)) {
                 // Shrink the echo about the striking face, so even its final landing pose stays exact.
                 val renderPositions = if (echo) batch.positions.map { vertex ->
                     val face = hammerFaceLocal
@@ -252,7 +252,7 @@ private fun headRing(z: Float, width: Float, height: Float): List<Point> {
 private fun Batch.linkHeadRings(front: List<Point>, back: List<Point>) {
     for (i in front.indices) {
         val next = (i + 1) % front.size
-        fun uv(p: Point, index: Int) = Vector2((p.z - hammerFaceLocal.z) / (.081f - hammerFaceLocal.z), index.toFloat() / front.size)
+        fun uv(p: Point, index: Int) = Vector2((p.z - hammerFaceLocal.z) / (.092f - hammerFaceLocal.z), index.toFloat() / front.size)
         quad(front[i], front[next], back[next], back[i],
             uv(front[i], i), uv(front[next], i+1), uv(back[next], i+1), uv(back[i], i))
     }
@@ -263,8 +263,67 @@ private fun sphereRing(z: Float, radius: Float): List<Point> = List(8) { i ->
     Point(radius * cos(angle).toFloat(), hammerFaceLocal.y + radius * sin(angle).toFloat(), z)
 }
 
-private fun hammerGeometry(headStyle: Int): Map<Finish, Batch> {
-    val batches = Finish.values().associateWith { Batch() }
+/** The cheek jewels and crest are relief meshes, batched with the rest of the metalwork. */
+private fun sculptCheeks(
+    metal: Batch, shadow: Batch, enamel: Batch, pattern: Int, headStyle: Int, cheek: Float
+) {
+    val pivot = hammerFaceLocal.y
+    val count = when (pattern) { 0 -> 12; 1 -> 16; else -> 8 }
+    for (side in listOf(-1f, 1f)) {
+        fun polar(angle: Double, r: Float, offset: Float) =
+            Point(side * (cheek + offset), pivot + r * cos(angle).toFloat(), .002f + side * r * sin(angle).toFloat())
+        fun ring(r: Float, h: Float) = List(count) { i -> polar(i * 2 * PI / count, r, h) }
+        fun rim(batch: Batch, a: List<Point>, b: List<Point>) {
+            for (i in a.indices) {
+                val j = (i + 1) % a.size
+                batch.quad(a[i], a[j], b[j], b[i])
+            }
+        }
+        val pad = ring(.0178f, -.0005f)
+        val lip = ring(.017f, .0018f)
+        val step = ring(.0146f, .0028f)
+        val bed = ring(.0131f, .0021f)
+        rim(metal, pad, lip)
+        rim(metal, lip, step)
+        rim(metal, step, bed)
+        val eye = polar(0.0, 0f, .0021f)
+        for (i in bed.indices) shadow.triangle(eye, bed[i], bed[(i + 1) % count])
+        val petals = when (pattern) { 0 -> 6; 1 -> 5; else -> 8 }
+        for (i in 0 until petals) {
+            val theta = i * 2 * PI / petals + if (headStyle == 1) PI / petals else 0.0
+            val spread = PI / petals
+            val left = polar(theta - spread * .86, .0063f, .0023f)
+            val right = polar(theta + spread * .86, .0063f, .0023f)
+            val root = polar(theta, .0032f, .0034f)
+            val end = if (pattern == 2 && i % 2 == 1) .0091f else .0126f
+            val tip = polar(theta, end, .0028f)
+            when (pattern) {
+                0 -> {
+                    metal.triangle(root, left, tip)
+                    enamel.triangle(root, tip, right)
+                }
+                1 -> {
+                    val wing = polar(theta + spread * .66, .0113f, .0032f)
+                    enamel.triangle(root, left, tip)
+                    enamel.triangle(root, tip, wing)
+                    metal.triangle(root, wing, right)
+                }
+                else -> {
+                    metal.triangle(root, left, tip)
+                    metal.triangle(root, tip, right)
+                }
+            }
+        }
+        val foot = ring(.0046f, .0030f)
+        val gem = ring(.0033f, .0046f)
+        rim(metal, foot, gem)
+        val crown = polar(0.0, 0f, .0057f)
+        for (i in gem.indices) enamel.triangle(crown, gem[i], gem[(i + 1) % count])
+    }
+}
+
+private fun hammerGeometry(headStyle: Int, pattern: Int): Map<Finish, Batch> {
+    val batches = Finish.entries.associateWith { Batch() }
     val wood = batches.getValue(Finish.HICKORY)
     val leather = batches.getValue(Finish.LEATHER)
     val thread = batches.getValue(Finish.STITCH)
@@ -275,107 +334,119 @@ private fun hammerGeometry(headStyle: Int): Map<Finish, Batch> {
     val y = hammerFaceLocal.y
     val z = hammerFaceLocal.z
 
-    // A flared butt and slightly forward-curving neck read from above and from the side.
-    wood.handle(Section(-.082f,.012f,.017f), Section(-.079f,.0165f,.021f),
-        Section(-.066f,.016f,.020f), Section(-.054f,.0133f,.0172f),
-        Section(.056f,.0133f,.0172f), Section(.084f,.0138f,.017f,.001f),
-        Section(.138f,.0132f,.0163f,.004f), Section(.177f,.0125f,.0157f,.003f),
-        Section(y + .025f,.0113f,.0154f))
-    leather.handle(Section(-.058f,.014f,.018f), Section(-.054f,.015f,.0192f),
-        Section(.052f,.015f,.0192f), Section(.057f,.014f,.018f))
-
-    // The overlapping rolled edge catches light on the grip. Use the same leather UVs
-    // as its sleeve, with the angular seam at the last segment of each revolution.
-    val turns = 5
-    val segmentsPerTurn = 24
-    val segments = turns * segmentsPerTurn
-    fun lip(step: Int, offset: Float, crown: Float): Point {
+    // Three different neck silhouettes share the same controller/hand pivot.
+    val curve = listOf(.0035f, -.0027f, .0012f)[headStyle]
+    val swell = listOf(.013f, .0118f, .0155f)[headStyle]
+    wood.handle(Section(-.081f, .014f, .018f), Section(-.069f, .016f, .020f),
+        Section(-.052f, .013f, .0165f), Section(.055f, .013f, .0165f),
+        Section(.084f, .014f, .0171f, curve * .48f), Section(.121f, swell, .0167f, curve),
+        Section(.151f, swell + .001f, .0176f, curve * .77f), Section(.182f, .014f, .0168f),
+        Section(y + .025f, .0113f, .0154f))
+    leather.handle(Section(-.061f, .014f, .018f), Section(-.054f, .016f, .0198f),
+        Section(-.021f, .015f, .0191f), Section(.017f, .0149f, .0189f),
+        Section(.051f, .0157f, .0197f), Section(.057f, .014f, .018f))
+    val turns = 5 + pattern
+    val segments = turns * 16
+    fun lip(step: Int, offset: Float, height: Float): Point {
         val t = step.toFloat() / segments
-        return Section(-.054f + .104f * t + offset, .0151f + crown, .0193f + crown)
-            .point(step * 2 * PI / segmentsPerTurn)
+        val shoulder = (t - .5f) * (t - .5f) * .0042f
+        val angle = step * PI / 8
+        return Section(-.054f + .104f * t + offset, .015f + shoulder + height,
+            .0191f + shoulder + height).point(angle)
     }
     for (i in 0 until segments) {
-        val v0 = (i % segmentsPerTurn).toFloat() / segmentsPerTurn
-        val v1 = ((i % segmentsPerTurn) + 1f) / segmentsPerTurn
-        fun strip(start: Float, startRadius: Float, end: Float, endRadius: Float) {
-            val a = lip(i,start,startRadius)
-            val b = lip(i,end,endRadius)
-            val c = lip(i+1,end,endRadius)
-            val d = lip(i+1,start,startRadius)
-            fun uv(p: Point, v: Float) = Vector2((p.y + .058f) / .115f, v)
-            leather.quad(a,b,c,d,uv(a,v0),uv(b,v0),uv(c,v1),uv(d,v1))
-        }
-        strip(0f,0f,.0011f,.00085f)
-        strip(.0011f,.00085f,.0028f,0f)
+        val left = lip(i, 0f, 0f)
+        val ridge = lip(i, .0012f, .001f)
+        val right = lip(i, .0026f, 0f)
+        val nextLeft = lip(i + 1, 0f, 0f)
+        val nextRidge = lip(i + 1, .0012f, .001f)
+        val nextRight = lip(i + 1, .0026f, 0f)
+        leather.quad(left, ridge, nextRidge, nextLeft)
+        thread.quad(ridge, right, nextRight, nextRidge)
     }
-    // Short saddle stitches secure the ends of the wrap on the underside.
-    for (band in listOf(-.049f,.047f)) {
-        for (i in 0..3) {
-            val a = PI * 1.26 + i * .17
-            fun stitch(h: Float, angle: Double) = Section(band + h,.01565f,.01985f).point(angle)
-            thread.quad(stitch(0f,a),stitch(.0011f,a),stitch(.0024f,a+.105),stitch(.0013f,a+.105))
-        }
+    val facets = listOf(12, 16, 8)[pattern]
+    copper.handle(Section(-.085f, .012f, .016f), Section(-.081f, .018f, .022f),
+        Section(-.076f, .018f, .022f), Section(-.073f, .0168f, .021f), count = facets)
+    enamel.handle(Section(-.077f, .0182f, .0222f), Section(-.0745f, .0178f, .0218f), count = facets)
+    for (band in listOf(-.0625f, .052f)) {
+        copper.handle(Section(band, .0155f, .0195f), Section(band + .0015f, .0165f, .0202f),
+            Section(band + .005f, .0165f, .0202f), Section(band + .0065f, .0152f, .0192f), count = facets)
     }
-    copper.handle(Section(-.071f,.0164f,.0204f), Section(-.067f,.0164f,.0205f))
-    copper.handle(Section(.055f,.0144f,.0185f), Section(.060f,.0142f,.0183f))
-    // Fired enamel on the neck reads above the hand even when the cheek faces away.
-    copper.handle(Section(.090f,.015f,.0185f,.001f),Section(.112f,.0151f,.0186f,.002f))
-    enamel.handle(Section(.093f,.0153f,.0188f,.001f),Section(.109f,.0154f,.0189f,.002f))
-    iron.handle(Section(.171f,.0133f,.0168f,.003f), Section(.199f,.0144f,.0174f,.002f))
-    copper.handle(Section(.172f,.0137f,.0172f,.003f), Section(.178f,.0137f,.0172f,.003f))
-    copper.handle(Section(.192f,.0145f,.0176f,.002f), Section(.197f,.0147f,.0178f,.002f))
-
-    // The main polished face is the shared collision plane, with no geometry in front of it.
-    val front = hammerFaceOutline
-    val bevel = headRing(z + .0035f,.024f,.024f)
-    val rim = headRing(z + .010f,.024f,.024f)
-    val waist = headRing(-.040f,.019f,.019f)
-    val eye = headRing(-.015f,.025f,.0245f)
-    val poll = headRing(.021f,.025f,.0245f)
-    val rear = when (headStyle) {
-        1 -> listOf(headRing(.032f,.013f,.013f),sphereRing(.041f,.012f),
-            sphereRing(.048f,.023f),sphereRing(.059f,.029f),sphereRing(.071f,.028f),
-            sphereRing(.081f,.022f),sphereRing(.089f,.012f),sphereRing(.091f,.005f))
-        2 -> listOf(headRing(.031f,.022f,.023f),headRing(.037f,.030f,.030f),
-            headRing(.046f,.032f,.033f),headRing(.066f,.032f,.033f),headRing(.071f,.028f,.029f))
-        else -> listOf(headRing(.059f,.022f,.012f),headRing(.078f,.019f,.005f),headRing(.081f,.0175f,.0041f))
-    }
-    val tip = rear.last()
-    for (i in front.indices) {
-        val next = (i + 1) % front.size
-        face.triangle(hammerFaceLocal, front[next], front[i])
-        face.triangle(Point(0f,y,tip.first().z), tip[i], tip[next])
-    }
-    face.linkHeadRings(front, bevel)
-    face.linkHeadRings(bevel, rim)
-    for ((a,b) in (listOf(rim,waist,eye,poll) + rear.dropLast(1)).zipWithNext()) iron.linkHeadRings(a,b)
-    face.linkHeadRings(rear[rear.lastIndex-1], tip)
-    if (headStyle == 1) {
-        copper.linkHeadRings(headRing(.033f,.0134f,.0134f),headRing(.037f,.0134f,.0134f))
-    } else if (headStyle == 2) {
-        copper.linkHeadRings(headRing(.049f,.0323f,.0333f),headRing(.053f,.0323f,.0333f))
-        copper.linkHeadRings(headRing(.059f,.0323f,.0333f),headRing(.063f,.0323f,.0333f))
-        iron.handle(Section(.080f,.015f,.019f),Section(.089f,.017f,.021f),
-            Section(.095f,.014f,.0175f),count=8)
+    // Tapered enamel ferrule with fluted edges, visible just above the tracked hand.
+    val offset = curve * .64f
+    copper.handle(Section(.079f, .0147f, .0183f, offset), Section(.082f, .0163f, .020f, offset),
+        Section(.087f, .0163f, .020f, offset), Section(.09f, .0159f, .019f, offset), count = facets)
+    iron.handle(Section(.086f, .016f, .0199f, offset), Section(.097f, .017f, .0201f, offset),
+        Section(.112f, .0164f, .019f, curve), count = facets)
+    enamel.handle(Section(.09f, .0168f, .0202f, offset), Section(.094f, .0171f, .0204f, offset), count = facets)
+    copper.handle(Section(.11f, .0168f, .0194f, curve), Section(.115f, .0168f, .0194f, curve),
+        Section(.118f, swell + .0008f, .0174f, curve), count = facets)
+    val neck = if (headStyle == 2) .152f else .164f
+    iron.handle(Section(neck, swell + .0017f, .0187f, curve * .55f),
+        Section(.174f, .0165f, .019f), Section(.188f, .0172f, .02f),
+        Section(.202f, .020f, .023f), count = facets)
+    for (h in listOf(.172f, .185f)) {
+        copper.handle(Section(h, .0173f, .0205f), Section(h + .0035f, .0178f, .0208f), count = facets)
     }
 
-    // A hickory through-tenon and narrow wedge sit proud of the crown.
-    wood.handle(Section(y + .0242f,.0102f,.0138f), Section(y + .026f,.0098f,.0133f))
-    copper.quad(Point(-.008f,y+.02615f,-.0035f),Point(-.008f,y+.02615f,-.0015f),
-        Point(.008f,y+.02615f,.0035f),Point(.008f,y+.02615f,.0015f))
-
-    // A paired brass chevron is visible on either cheek while the face is turned away.
-    for (side in listOf(-1f,1f)) {
-        val x = side * .02525f
-        for (start in listOf(-.010f,0f)) {
-            val points = listOf(Point(x,y-.007f,start),Point(x,y+.000f,start+.006f),
-                Point(x,y+.007f,start),Point(x,y+.007f,start+.0028f),
-                Point(x,y+.000f,start+.0088f),Point(x,y-.007f,start+.0028f))
-            for ((a,b,c) in listOf(Triple(0,1,4),Triple(0,4,5),Triple(1,2,3),Triple(1,3,4))) {
-                if (side > 0) enamel.triangle(points[a],points[b],points[c])
-                else enamel.triangle(points[a],points[c],points[b])
-            }
+    // The game contact polygon forms the silver face of every model.
+    val cheek = listOf(.026f, .025f, .029f)[headStyle]
+    val height = listOf(.026f, .0255f, .029f)[headStyle]
+    val belt = listOf(.025f, .0265f, .028f)[headStyle]
+    var previous = hammerFaceOutline
+    fun link(batch: Batch, ring: List<Point>) {
+        batch.linkHeadRings(previous, ring)
+        previous = ring
+    }
+    for (i in previous.indices) face.triangle(hammerFaceLocal, previous[(i + 1) % previous.size], previous[i])
+    link(face, headRing(z + .0035f, belt, belt))
+    link(face, headRing(z + .010f, belt, belt))
+    link(copper, headRing(-.060f, belt + .0008f, belt + .0008f))
+    link(iron, headRing(-.055f, belt, belt))
+    link(copper, headRing(-.053f, belt - .0004f, belt - .0004f))
+    link(iron, headRing(-.041f, cheek - .0055f, height - .0055f))
+    link(iron, headRing(-.028f, cheek - .0025f, height - .0025f))
+    link(copper, headRing(-.024f, cheek, height))
+    link(iron, headRing(.025f, cheek, height))
+    link(copper, headRing(.029f, cheek - .002f, height - .002f))
+    when (headStyle) {
+        0 -> {
+            link(iron, headRing(.046f, .025f, .018f))
+            link(iron, headRing(.063f, .027f, .0125f))
+            link(copper, headRing(.066f, .0278f, .0119f))
+            link(iron, headRing(.076f, .029f, .008f))
+            link(face, headRing(.082f, .026f, .0046f))
+        }
+        1 -> {
+            link(iron, headRing(.035f, .015f, .015f))
+            link(copper, sphereRing(.040f, .0165f))
+            link(iron, sphereRing(.044f, .020f))
+            link(iron, sphereRing(.052f, .0265f))
+            link(iron, sphereRing(.062f, .0305f))
+            link(copper, sphereRing(.065f, .0305f))
+            link(iron, sphereRing(.074f, .0285f))
+            link(iron, sphereRing(.083f, .0225f))
+            link(face, sphereRing(.089f, .0135f))
+            link(face, sphereRing(.092f, .004f))
+        }
+        else -> {
+            link(iron, headRing(.035f, .026f, .024f))
+            link(iron, headRing(.042f, .034f, .033f))
+            link(copper, headRing(.047f, .035f, .034f))
+            link(iron, headRing(.057f, .035f, .034f))
+            link(copper, headRing(.061f, .035f, .034f))
+            link(face, headRing(.072f, .034f, .033f))
+            link(face, headRing(.076f, .029f, .028f))
         }
     }
+    val rearCenter = Point(0f, y, previous.first().z)
+    for (i in previous.indices) face.triangle(rearCenter, previous[i], previous[(i + 1) % previous.size])
+    sculptCheeks(copper, iron, enamel, pattern, headStyle, cheek)
+    val crown = y + height
+    copper.handle(Section(crown - .0006f, .0154f, .0174f), Section(crown + .001f, .016f, .018f),
+        Section(crown + .0032f, .013f, .015f), count = facets)
+    iron.handle(Section(crown + .003f, .011f, .013f), Section(crown + .004f, .009f, .011f), count = facets)
+    enamel.handle(Section(crown + .0039f, .008f, .009f), Section(crown + .0065f, .005f, .006f),
+        count = if (pattern == 1) 6 else 4)
     return batches
 }

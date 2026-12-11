@@ -11,6 +11,17 @@ enum class ForgeAchievement(val title: String, val requirement: String, val secr
     FOUR_FORMS("四刃同堂", "在藏剑架上集齐四种不同剑型。"),
     HAMMER("好钢配好锤", "在商店买下一款非初始锤子。"),
     FREED("龙印已破", "在契约终章击破最后一道龙印。"),
+    CHAIN("星火相连", "在同一把剑上连续五次精准锻打。"),
+    TEMPERED("水火相济", "在铁砧上完成一次淬印。"),
+    RUSH("飞鸽急件", "交付第一份加急委托。"),
+    FAITHFUL("三日守约", "三天连续缴清贡额。"),
+    SEVEN("巡炉七夜", "完成一份七夜巡炉契约。"),
+    SCHOLAR("师门传人", "在工匠行会把一门技艺学到三阶。"),
+    CABINET("镇店之宝", "在藏剑架上置顶六件藏品。"),
+    EYES("凝神定火", "同一契约累计完成二十次眼动锁靶的手动精准锤。"),
+    TIDE_SAVED("潮退留痕", "让潮汐护印成功挡住一次损毁或损伤。", "试着让水替你承受一次坏运气。"),
+    SURGE("星雨落砧", "在一次狂热入神中打出八次精准。", "听见倒计时之前，星火要落在同一把剑上。"),
+    CLEAN("完璧归来", "完好保留三层护盾解开最后一道龙印。", "回应龙吟时，让三盏灯都留到最后。"),
     FIRST_SIGHT("一锤钟情", "只打一锤就将这把剑收入藏剑架。", "有些剑，第一眼就值得留下。"),
     EXACT("分毫不差", "敲钟时，贡盘里的贡值恰好等于当日贡额。", "巨龙也喜欢刚刚好的账目。"),
     SIX_TRUE("六点成星", "一把剑的前六锤全部精准，并完成精饰。", "从剑胚到精饰，每次落锤都有一个准星。")
@@ -36,9 +47,20 @@ internal fun ForgeAccount.recordAchievements(
         if (game.isFrenzy) found.add(ForgeAchievement.FRENZY)
         if (game.commissionsCompleted > 0) found.add(ForgeAchievement.COMMISSION)
         if (game.phase == Phase.FREED) found.add(ForgeAchievement.FREED)
+        if (game.longestChain >= 5) found.add(ForgeAchievement.CHAIN)
+        if (game.temper != Temper.NONE) found.add(ForgeAchievement.TEMPERED)
+        if (game.temper == Temper.TIDE && !game.ward) found.add(ForgeAchievement.TIDE_SAVED)
+        if (game.rushOrders > 0) found.add(ForgeAchievement.RUSH)
+        if (game.clearDays >= 3) found.add(ForgeAchievement.FAITHFUL)
+        if (game.days == 7 && game.phase in listOf(Phase.WON,Phase.DRAGON,Phase.FREED)) found.add(ForgeAchievement.SEVEN)
+        if (game.eyesOnSteel >= 20) found.add(ForgeAchievement.EYES)
+        if (game.frenzyPrecision >= 8) found.add(ForgeAchievement.SURGE)
+        if (game.phase == Phase.FREED && game.shields == 3) found.add(ForgeAchievement.CLEAN)
     }
+    if (guild.ranks.any { it >= 3 }) found.add(ForgeAchievement.SCHOLAR)
     if (inventoryChanged) {
         if (collection.isNotEmpty()) {
+            if (collection.count { it.favorite } >= 6) found.add(ForgeAchievement.CABINET)
             found.add(ForgeAchievement.COLLECTOR)
             if (ForgeAchievement.FOUR_FORMS !in found &&
                 collection.asSequence().map { it.look.appearance.shape }.distinct().take(4).count() == 4

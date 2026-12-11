@@ -59,9 +59,13 @@ class ForgeSave(private val prefs: SharedPreferences) {
         private fun counts(j: JSONObject, key: String) = j.ints(key).let { ns ->
             List(Relic.entries.size) { (ns.getOrNull(it) ?: 0).coerceIn(0,minOf(5,Relic.entries[it].limit)) }
         }
+        private fun JSONObject.studyLevels() = ints("studies").let { levels ->
+            List(CraftStudy.entries.size) { levels.getOrNull(it)?.coerceIn(0, 3) ?: 0 }
+        }
+        private fun JSONObject.temper() = Temper.entries.firstOrNull { it.name == optString("temper") } ?: Temper.NONE
 
         internal fun encodeGame(g: ForgeGame) = JSONObject().apply {
-            put("version", 2); put("days", g.days); put("rng", g.rng.toString()); put("phase", g.phase.name)
+            put("version", 3); put("days", g.days); put("rng", g.rng.toString()); put("phase", g.phase.name)
             put("day", g.day); put("blanks", g.blanks); put("tribute", g.tribute.toString()); put("anger", g.anger)
             put("grade", g.grade); put("value", g.value.toString()); put("charge", g.charge); put("frenzy", g.frenzyMs)
             put("dents", g.dents); put("bonus", g.bonus); put("strikes", g.strikes); put("total", g.totalStrikes)
@@ -73,14 +77,29 @@ class ForgeSave(private val prefs: SharedPreferences) {
             put("bladePrecisionHits", g.bladePrecisionHits); put("commissionPaidDay", g.commissionPaidDay)
             put("commissionsCompleted", g.commissionsCompleted); put("commissionEarnings", g.commissionEarnings.toString())
             put("lookSeed", g.look.seed.toString()); put("hammerVariant", g.hammerVariant)
+            put("method", g.method.name)
+            put("temper", g.temper.name)
+            put("ward", g.ward)
+            put("chain", g.chain)
+            put("longestChain", g.longestChain)
+            put("eyesOnSteel", g.eyesOnSteel)
+            put("frenzyCount", g.frenzyCount)
+            put("frenzyPrecision", g.frenzyPrecision)
+            put("express", g.express)
+            put("rushOrders", g.rushOrders)
+            put("clearDays", g.clearDays)
+            put("lastRefresh", g.lastRefreshDay)
+            put("echoRune", g.echoRune)
+            put("sealChain", g.sealChain)
+            put("studies", JSONArray(g.studies))
             g.grandfatheredQuota?.let { put("carriedQuota",it.toString()) }
         }.toString()
 
         internal fun decodeGame(text: String): ForgeGame {
             val j = JSONObject(protectLegacyAmounts(text))
-            require(j.getInt("version") in 1..2)
+            require(j.getInt("version") in 1..3)
             val savedInventory = j.ints("relics"); val shelf = j.ints("shelf")
-            require(savedInventory.size in listOf(8, Relic.entries.size) && shelf.size == 3 && shelf.all { it in savedInventory.indices })
+            require(savedInventory.size in listOf(8, 13, Relic.entries.size) && shelf.size == 3 && shelf.all { it in savedInventory.indices })
             val inventory = Relic.entries.map { (savedInventory.getOrNull(it.ordinal) ?: 0).coerceIn(0,it.limit) }
             val rng = j.getString("rng").toLong(); val day = j.getInt("day")
             val phase = Phase.valueOf(j.getString("phase"))
@@ -97,7 +116,15 @@ class ForgeSave(private val prefs: SharedPreferences) {
                 commissionPaidDay = j.optInt("commissionPaidDay").coerceIn(0,day),
                 commissionsCompleted = j.optInt("commissionsCompleted").coerceAtLeast(0),
                 commissionEarnings = j.money("commissionEarnings"),
-                look = BladeLook(j.optString("lookSeed", rng.toString()).toLong()), hammerVariant = j.optInt("hammerVariant").coerceIn(0,8))
+                look = BladeLook(j.optString("lookSeed", rng.toString()).toLong()), hammerVariant = j.optInt("hammerVariant").coerceIn(0,8),
+                method = ForgeMethod.entries.firstOrNull { it.name == j.optString("method") } ?: ForgeMethod.CLASSIC,
+                temper = j.temper(), ward = j.optBoolean("ward") && j.temper() == Temper.TIDE,
+                chain = j.optInt("chain"), longestChain = j.optInt("longestChain"), eyesOnSteel = j.optInt("eyesOnSteel"),
+                frenzyCount = j.optInt("frenzyCount"), frenzyPrecision = j.optInt("frenzyPrecision"),
+                express = j.optBoolean("express"), rushOrders = j.optInt("rushOrders"),
+                clearDays = j.optInt("clearDays"), lastRefreshDay = j.optInt("lastRefresh"),
+                echoRune = j.optInt("echoRune", -1).coerceIn(-1, 2), sealChain = j.optInt("sealChain").coerceIn(0, 2),
+                studies = j.studyLevels())
             val carried = when {
                 j.has("carriedQuota") -> j.money("carriedQuota")
                 j.getInt("version") == 1 && phase != Phase.GIFT -> game.baselineQuota.min(900_000_000_000L.toBigInteger())
@@ -110,6 +137,9 @@ class ForgeSave(private val prefs: SharedPreferences) {
             put("version",1); put("coins",a.coins.toString()); put("record",a.record.toString())
             put("skins",JSONArray(a.ownedSkins.toList()))
             put("achievements", JSONArray(a.achievements.map { it.name }))
+            put("stamps", a.guild.stamps)
+            put("earned", a.guild.earned)
+            put("studies", JSONArray(a.guild.ranks))
             put("equipped",JSONObject().apply { a.equipped.forEach { (slot,id) -> put(slot.name,id) } })
             put("selected",JSONArray(a.selectedRelics)); a.sourceSlot?.let { put("sourceSlot",it) }
             a.displaySwordId?.let { put("display",it) }
@@ -117,6 +147,10 @@ class ForgeSave(private val prefs: SharedPreferences) {
                 a.collection.forEach { sword -> put(JSONObject().apply {
                     put("id",sword.id); put("name",sword.name); put("grade",sword.grade); put("ore",sword.ore)
                     put("value",sword.value.toString()); put("seed",sword.look.seed.toString())
+                    put("madeOn", sword.forgedDay)
+                    put("marks", sword.makerMarks)
+                    put("temper", sword.temper.name)
+                    put("pinned", sword.favorite)
                 }) }
             })
         }.toString()
@@ -127,7 +161,8 @@ class ForgeSave(private val prefs: SharedPreferences) {
             val collection = List(swords.length()) { i ->
                 val sword = swords.getJSONObject(i)
                 CollectedSword(sword.getString("id"),sword.getString("name"),sword.getInt("grade"),
-                    sword.money("value"),sword.getInt("ore"),BladeLook(sword.getString("seed").toLong()))
+                    sword.money("value"),sword.getInt("ore"),BladeLook(sword.getString("seed").toLong()),
+                    sword.optInt("madeOn"), sword.optInt("marks"), sword.temper(), sword.optBoolean("pinned"))
             }
             val skinIds = j.optJSONArray("skins") ?: JSONArray()
             val defaults = ForgeAccount()
@@ -145,7 +180,8 @@ class ForgeSave(private val prefs: SharedPreferences) {
             val names = (0 until badges.length()).map { badges.optString(it) }.toSet()
             return ForgeAccount(j.money("coins"),j.money("record"),collection,owned,equipped,defaults.relicPool,selected,
                 j.optString("display","").takeIf { id -> collection.any { it.id == id } },source,
-                ForgeAchievement.entries.filterTo(mutableSetOf()) { it.name in names })
+                ForgeAchievement.entries.filterTo(mutableSetOf()) { it.name in names },
+                Guild(j.optInt("stamps").coerceAtLeast(0), j.optInt("earned").coerceAtLeast(0), j.studyLevels()))
         }
     }
 }

@@ -3,32 +3,54 @@ package com.pondledger.mr
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 
+/** A material per layer, animated by moving a single pre-built mesh around the anvil. */
 internal enum class FireLayer(val tint:Int) {
-    COALS(0xFF512E), TONGUES(0xFFBD40), WAVE(0xFFE791), SPARKS(0xFF9654)
+    COALS(0xFF3521), TONGUES(0xFF8419), CORE(0xFFE357), WAKE(0xFF3465), UPDRAFT(0xFFF89B),
+    WAVE(0xFFBE32), FLASH(0xFFFFD0), SPARKS(0xFF9E36)
 }
 
 internal data class FirePose(val radius:Float,val height:Float,val y:Float,val turn:Float)
 internal data class ForgeFireFrame(val elapsed:Int,val left:Int,val ignition:Boolean) {
+    private val t = elapsed / 1000f
+    private val end = (1f - left/1050f).coerceIn(0f,1f)
+    private val tighten = end*end*(3f-2f*end)
+    private val breathe = sin(2f*PI.toFloat()*(1.16f*t+.65f*tighten))
+    private val pulse = FrenzyRhythm.pulse(left)
+    private val attack = if (ignition && elapsed in 0..440) sin(PI.toFloat()*elapsed/440f) else 0f
+    private val swell = .96f + .19f*attack + .2f*pulse - .33f*tighten
+    private val radius = 1f + .052f*attack - .048f*tighten + .022f*pulse
+
     fun pose(layer:FireLayer):FirePose? {
-        val t=elapsed/1000f
-        val end=(1f-left/1050f).coerceIn(0f,1f)
-        val tighten=end*end*(3f-2f*end)
-        val breath=sin(2f*PI.toFloat()*(1.16f*t+.65f*tighten)).toFloat()
         return when(layer){
-            FireLayer.COALS->FirePose(1f-.18f*tighten+.017f*breath,1f-.51f*tighten,.013f,2.5f*breath)
-            FireLayer.TONGUES->FirePose(1f-.16f*tighten-.018f*breath,.91f+.18f*breath-.38f*tighten,
-                .016f,3.8f*sin(4.5f*t).toFloat())
-            FireLayer.WAVE->{
-                if(!ignition || elapsed>=540)return null
-                val p=elapsed/540f
-                val remainder=1f-p
-                FirePose(.76f+.49f*(1f-remainder*remainder),1.20f*remainder*remainder,.018f,0f)
+            FireLayer.COALS -> FirePose(radius+.013f*breathe,swell+.1f*breathe,.013f,2.5f*breathe)
+            FireLayer.TONGUES -> FirePose(radius-.013f*breathe,swell+.16f*breathe,
+                .015f,3.4f*sin(4.5f*t))
+            FireLayer.CORE -> FirePose(radius+.01f*sin(10.7f*t),swell+.17f*sin(9.5f*t),
+                .016f,2.6f*sin(4.5f*t+.83f))
+            FireLayer.WAKE -> FirePose(radius+.018f*sin(6.1f*t),swell-.2f*breathe,
+                .02f+.009f*sin(4.23f*t),-5.9f*sin(3.2f*t))
+            FireLayer.UPDRAFT -> {
+                val p=(elapsed%830)/830f
+                // Let the flecks vanish between gusts so a looping rise never teleports a visible sprite.
+                if(p<.035f || p>.965f)return null
+                FirePose(radius+.085f*p,sin(PI.toFloat()*p),.022f+.115f*p*p,9f*p-4.5f)
             }
-            FireLayer.SPARKS->{
-                if(!ignition || elapsed>=640)return null
-                val p=elapsed/640f
-                FirePose(.72f+.49f*p,1.15f*(1f-p),.019f+.055f*4f*p*(1f-p),3.5f*p)
+            FireLayer.WAVE -> {
+                if(!ignition || elapsed>=540)return null
+                val tail=1f-elapsed/540f
+                FirePose(1.27f-.36f*tail*tail,.05f+1.14f*tail*tail,.018f,0f)
+            }
+            FireLayer.FLASH -> {
+                if(!ignition || elapsed>=235)return null
+                val p=elapsed/235f
+                FirePose(.92f+.16f*p,.09f+1.04f*(1f-p),.032f+.019f*sin(p*PI.toFloat()),2.4f*p)
+            }
+            FireLayer.SPARKS -> {
+                if(!ignition || elapsed>=660)return null
+                val p=elapsed/660f
+                FirePose(.87f+.36f*p,1.17f*(1f-p),.022f+.085f*4f*p*(1f-p),4.6f*p)
             }
         }
     }
@@ -57,7 +79,7 @@ internal class ForgeFireClock {
     }
 }
 
-/** Four opaque, faceted batches in anvil-local metres. The open centre is reserved for striking. */
+/** Rounded rectangular orbits follow the footprint of the casting, leaving the steel deck clear. */
 internal fun forgeFireGeometry(layer:FireLayer):FurnitureGeometry=FurnitureGeometry().apply {
     val skin=FurnitureSurface()
     surfaces[layer.tint]=skin
@@ -67,38 +89,68 @@ internal fun forgeFireGeometry(layer:FireLayer):FurnitureGeometry=FurnitureGeome
         val outward=normal.dot(a-inside)>0f
         skin.face(if(outward)points else points.asReversed(),List(points.size){0f to 0f})
     }
-    fun radial(degrees:Float,x:Float,z:Float,y:Float=0f):Point{
+    fun orbit(degrees:Float,y:Float,expand:Float=0f):Point{
         val angle=degrees*PI.toFloat()/180f
-        return Point(cos(angle)*x,y,sin(angle)*z)
+        val c=cos(angle)
+        val s=sin(angle)
+        val scale=1f/sqrt(sqrt(c*c*c*c+s*s*s*s))
+        return Point(c*scale*(.311f+expand),y,s*scale*(.168f+expand*.76f))
     }
-    fun ribbon(start:Float,arc:Float,rx:Float,rz:Float,height:Float,thick:Float){
-        val pieces=6
+    // Keep the foreground lower beneath the floating signal and the countdown.
+    fun clearance(degrees:Float):Float{
+        val front=sin(degrees*PI.toFloat()/180f)
+        return if(front>0f) 1.45f-1.02f*front*front*front*front else 1.45f-.47f*front
+    }
+    fun join(a:List<Point>,b:List<Point>,inside:Point){
+        for(i in a.indices){
+            val j=(i+1)%a.size
+            face(listOf(a[i],a[j],b[j],b[i]),inside)
+        }
+    }
+    fun ribbon(start:Float,arc:Float,height:Float,thick:Float,spread:Float,rise:Float=0f){
+        val pieces=if(rise>0f)12 else 6
         var previous:List<Point>?=null
         for(i in 0..pieces){
             val u=i.toFloat()/pieces
-            val taper=.12f+.88f*sin(PI.toFloat()*u)
+            val taper=.08f+.92f*sin(PI.toFloat()*u)
             val a=start+u*arc
-            val ring=listOf(radial(a,rx-thick*taper,rz-thick*taper),
-                radial(a,rx+thick*taper,rz+thick*taper),
-                radial(a,rx,rz,height*taper))
+            val y=rise*u*clearance(a)
+            val radius=spread+.37f*rise*u
+            val ring=listOf(orbit(a,y,radius-thick*taper),orbit(a,y,radius+thick*taper),
+                orbit(a,y+height*taper,radius))
             previous?.let{old->
                 val inside=(old[0]+old[1]+old[2]+ring[0]+ring[1]+ring[2])*(1f/6f)
-                for(j in 0..2){
-                    val k=(j+1)%3
-                    face(listOf(old[j],old[k],ring[k],ring[j]),inside)
-                }
+                join(old,ring,inside)
                 if(i==1)face(old,inside)
                 if(i==pieces)face(ring,inside)
             }
             previous=ring
         }
     }
-    fun flame(base:Point,tip:Point,side:Point,girth:Float){
+    /** Lean to one side and then uncurl over a pointed shoulder. Cores move independently. */
+    fun tongue(a:Float,height:Float,girth:Float,rake:Float,spread:Float) {
+        val radial=orbit(a,0f).unit()!!
+        val tangent=Point(-radial.z,0f,radial.x)
+        val start=orbit(a,0f,spread)
+        val belly=orbit(a+rake*.18f,height*.27f,spread+.009f)
+        val bend=orbit(a+rake*.75f,height*.68f,spread+.015f)
+        val tip=orbit(a+rake*.55f,height,spread+.024f)
+        fun ring(at:Point,r:Float)=listOf(at+tangent*r,at+radial*(r*.61f),at-tangent*r,at-radial*(r*.61f))
+        val low=ring(belly,girth)
+        val high=ring(bend,.48f*girth)
+        join(low,high,(belly+bend)*.5f)
+        for(j in low.indices){
+            val k=(j+1)%low.size
+            face(listOf(start,low[j],low[k]),belly)
+            face(listOf(high[k],high[j],tip),bend)
+        }
+    }
+    fun dart(base:Point,tip:Point,girth:Float){
         val along=(tip-base).unit() ?:return
-        val right=along.cross(side).unit() ?:return
+        val right=along.cross(base.copy(y=0f)).unit() ?:return
         val across=right.cross(along)*girth
         val midpoint=base+(tip-base)*.29f
-        val bevel=right*(girth*.65f)
+        val bevel=right*(girth*.74f)
         val waist=listOf(midpoint+across,midpoint+bevel,midpoint-across,midpoint-bevel)
         for(j in waist.indices){
             val k=(j+1)%waist.size
@@ -107,30 +159,42 @@ internal fun forgeFireGeometry(layer:FireLayer):FurnitureGeometry=FurnitureGeome
         }
     }
     when(layer){
-        FireLayer.COALS->{
-            for(i in 0..9)ribbon(i*36f+3f,26f,.304f,.166f,.015f+(i%3)*.003f,.0034f)
+        FireLayer.COALS -> repeat(10){ i ->
+            ribbon(i*36f+2f,34f,.023f+(i%3)*.004f,.008f,-.003f)
         }
-        FireLayer.WAVE->{
-            for(i in 0..6)ribbon(i*360f/7f+4f,42f,.298f,.157f,.033f,.0023f)
+        FireLayer.TONGUES, FireLayer.CORE -> repeat(20){ i ->
+            val a=i*18f+2f
+            val height=(.056f+(i*7%9)*.0057f)*clearance(a)
+            val width=.014f+(i%3)*.0024f
+            val rake=7.3f+(i%3)*1.7f
+            if(layer==FireLayer.CORE) tongue(a+1.2f,height*.69f,width*.64f,rake*.86f,.008f)
+            else tongue(a,height,width,rake,-.003f)
         }
-        FireLayer.TONGUES->{
-            for(i in 0..15){
-                val a=i*22.5f+2f
-                val rise=.028f+((i*7)%9)*.0030f
-                val start=radial(a,.282f,.152f,.001f)
-                val end=radial(a+7f+(i%3)*1.4f,.295f,.157f,rise)
-                flame(start,end,radial(a,1f,1f),.0059f)
-            }
+        FireLayer.WAKE -> repeat(4){ i ->
+            ribbon(i*90f+82f,-74f,.011f,.0041f,.017f,.095f)
+            ribbon(i*90f+60f,-43f,.005f,.0025f,.027f,.051f)
         }
-        FireLayer.SPARKS->{
-            for(i in 0..13){
-                val a=i*(360f/14f)+(i%3)*3.5f
-                val r=.85f+.034f*((i*5)%8)
-                val y=.004f+.006f*((i*3)%7)
-                val start=radial(a,.296f*r,.159f*r,y)
-                val end=radial(a+1.6f,.296f*r+.029f,.159f*r+.020f,y+.017f+(i%4)*.004f)
-                flame(start,end,Point(0f,1f,0f),.0029f+(i%2)*.001f)
-            }
+        FireLayer.UPDRAFT -> repeat(21){ i ->
+            val a=i*(360f/21f)+(i%3)*4f
+            val spread=.009f+.006f*(i*7%5)
+            val y=.005f+.007f*(i*5%7)
+            dart(orbit(a,y,spread),orbit(a+1.3f,y+.012f+(i%3)*.004f,spread+.003f),.0029f)
+        }
+        FireLayer.WAVE -> repeat(8){ i ->
+            ribbon(i*45f+2f,41f,.041f,.0048f,0f)
+        }
+        FireLayer.FLASH -> repeat(16){ i ->
+            val a=i*22.5f+4f
+            val even=i%2==0
+            val lift=if(even).115f else .076f
+            dart(orbit(a,0f,-.018f),orbit(a+1.5f,lift*clearance(a),if(even).092f else .055f),
+                if(even).009f else .005f)
+        }
+        FireLayer.SPARKS -> repeat(25){ i ->
+            val a=i*(360f/25f)+(i%3)*3.5f
+            val spread=-.048f+.011f*(i*5%8)
+            val y=.004f+.006f*(i*3%7)
+            dart(orbit(a,y,spread),orbit(a+1.6f,y+.018f+(i%4)*.004f,spread+.028f),.003f+(i%2)*.001f)
         }
     }
 }

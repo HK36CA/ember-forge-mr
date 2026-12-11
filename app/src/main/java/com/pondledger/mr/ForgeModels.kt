@@ -88,6 +88,21 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
     private var ringUnavailable=false
     private var bladeSteel:PhysicallyBasedMaterial?=null
     private lateinit var forgedStyle:SwordSlot
+    private lateinit var exhibit:SwordSlot
+    private lateinit var sunSigil:Entity
+    private lateinit var tideSigil:Entity
+    private val counterJewels=mutableListOf<Entity>()
+    private val impactRings=mutableListOf<Entity>()
+    private var lastOrnament=-1L
+    private var lastChain=-1
+    private var lastBlessing=Temper.NONE
+    private var lastView=-2
+    private var boardHidden=false
+    private var sampleHammer:ForgeHammer?=null
+    private var sampleVariant=-1
+    private var hearthLayers=emptyList<Entity>()
+    private var hearthTick=-1L
+    private val cinders=mutableListOf<Entity>()
     private val dyeMaterials=mutableListOf<PhysicallyBasedMaterial>()
     private val swordFittings=mutableMapOf<Triple<Int,Int,BladeStage>,List<Pair<Int,MeshResource>>>()
     private val rackSlots=mutableListOf<SwordSlot>()
@@ -184,12 +199,14 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
         val stations=stationLocalTargets.mapIndexed { i,p -> group(owners.getValue(stationFurniture[i]),listOf("Anvil","TributePan","RelicFurnace")[i],p.x,0f,p.z) }
         anvil(stations[0])
         buildFrenzy(stations[0])
+        buildOrnaments(stations[0])
         spotMarker=group(root,"StrikeTarget",0f,0f,0f)
         fun bullseye(name:String,tint:Int):Entity=group(spotMarker,name,0f,0f,0f).also{e->
             // A dark insulating rim keeps the light ring readable over orange steel.
             torus(e,"StrikeContrast",0f,-.0005f,0f,BladeSpot.RADIUS,.0034f,0x202635)
             torus(e,"StrikeCircle",0f,.0009f,0f,BladeSpot.RADIUS,.00205f,tint,true)
             torus(e,"SightRing",0f,.0005f,0f,.0074f,.00110f,tint,true)
+            meshFurniture(e,"Compass$name",ForgeSigils.sight(tint),lit=true)
             val mesh=geometry("StrikeDot"){MeshResource.createCylinder(.0012f,.002f)}
             node(e,"Center",mesh,tint,true)
         }
@@ -210,10 +227,91 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
         buildOres()
         roomFloor=group(root,"WorkshopRoomFloor",0f,-.88f,0f)
         buildRack()
-        repeat(10) { i ->
-            val spark=box(stations[0],"Spark_$i",0f,.13f,0f,.004f,.013f,.004f,if(i%2==0)0xFFE7A0 else ember,true)
+        val fleck=ForgeSigils.fleck().surfaces.values.single()
+        val emberMesh=shape("ForgingFlake",fleck.points,fleck.triangles,fleck.uvs)
+        repeat(14) { i ->
+            val spark=node(stations[0],"Spark_$i",emberMesh,if(i%2==0)0xFFE7A0 else ember,true)
             spark.enabled=false
             sparks+=spark
+        }
+    }
+    private fun buildOrnaments(station:Entity) {
+        val presentation=group(root,"CollectorTurntable",.059f,.315f,.047f)
+        presentation.resize(1.22f,1.22f,1.22f)
+        presentation.enabled=false
+        exhibit=SwordSlot(presentation)
+        fun sign(name:String,solar:Boolean):Entity {
+            val host=group(station,name,-.015f,AnvilDeck.Y+.003f,0f)
+            meshFurniture(host,name,ForgeSigils.blessing(solar),lit=true)
+            host.enabled=false
+            return host
+        }
+        sunSigil=sign("SolarInscription",true)
+        tideSigil=sign("TidalInscription",false)
+        for(i in 0..2){
+            val gem=group(station,"ChainGem$i",-.040f+i*.025f,AnvilDeck.Y+.006f,.116f)
+            meshFurniture(gem,"ChainGem$i",ForgeSigils.charge(if(i<2)0x57FFE3 else 0xFFDA48),lit=true)
+            gem.enabled=false
+            counterJewels+=gem
+        }
+        for(color in listOf(0xFFD87A,0x64FFF2)){
+            val ring=group(station,"ImpactFlash$color",0f,0f,0f)
+            meshFurniture(ring,"Fracture$color",ForgeSigils.impact(color),lit=true)
+            ring.enabled=false
+            impactRings+=ring
+        }
+    }
+    private fun ornaments(state:ForgeSceneState,now:Long,forging:Boolean) {
+        val visible=if(!forging || state.frenzyLeft>0) Temper.NONE else when {
+            state.ward -> Temper.TIDE
+            state.temper==Temper.SUN -> Temper.SUN
+            else -> Temper.NONE
+        }
+        if(visible!=lastBlessing){
+            sunSigil.enabled=visible==Temper.SUN
+            tideSigil.enabled=visible==Temper.TIDE
+            lastBlessing=visible
+        }
+        val count=if(!forging || state.chain<=0)0 else 1+(state.chain-1)%3
+        if(lastChain!=count){
+            counterJewels.forEachIndexed{i,e->e.enabled=i<count}
+            lastChain=count
+        }
+        val changed=state.inspected!=exhibit.look || lastView!=state.viewAngle
+        if(changed) {
+            displaySword(exhibit,state.inspected)
+            lastView=state.viewAngle
+        }
+        if(sampleVariant!=state.previewHammer){
+            sampleHammer?.close()
+            sampleHammer=null
+            sampleVariant=state.previewHammer
+            if(sampleVariant in 0..8)try {
+                sampleHammer=ForgeHammer(root,bindFinish=::surface,variant=sampleVariant)
+            }catch(e:Exception){
+                Log.w("EmberForge","Hammer preview unavailable",e)
+            }
+            lastOrnament=-1L
+        }
+        if(!changed && now/33L==lastOrnament)return
+        lastOrnament=now/33L
+        sampleHammer?.let { model ->
+            val roll=(now%11200L)*.000560999f
+            val orientation=HammerRotation(0f,0f,.644218f,.764842f)*HammerRotation.yaw(roll)
+            model.show(HammerPose(Point(.114f,.301f,.065f),orientation))
+        }
+        if(state.inspected!=null && (changed || lastView<0)){
+            // The long axis stays parallel to the worktop so the tip never swings into the viewer.
+            val roll=if(lastView<0)(now%16000L)*.0225f else lastView*90f
+            exhibit.host.angle(43f+roll,0f,0f)
+        }
+        if(visible!=Temper.NONE) {
+            val glyph=if(visible==Temper.SUN)sunSigil else tideSigil
+            glyph.angle(0f,(now%12000L)*(if(visible==Temper.SUN).03f else -.03f),0f)
+        }
+        if(oreFrame.enabled) {
+            val scale=1f+.038f*sin((now%1500L)*.00418879f)
+            oreFrame.resize(scale,scale,scale)
         }
     }
     private fun buildBench() {
@@ -250,72 +348,68 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
         meshFurniture(station,"KilnCore",ForgeStationVessels.kilnLight(),lit=true)
     }
 
+    private lateinit var dragonCrown:Entity
+    private val dragonWings=mutableListOf<Entity>()
+    private var dragonFrame=-1L
+    private var lastAwake=false
+    private var lastEcho=false
     private fun buildDragon() {
-        dragonHead=group(root,"AshWyrm",0f,.10f,-.10f)
-        fun ball(parent:Entity,name:String,x:Float,y:Float,z:Float,w:Float,h:Float,d:Float,color:Int,lit:Boolean=false):Entity {
-            val mesh=geometry("sphere"){MeshResource.createSphere(.5f)}
-            return node(parent,name,mesh,color,lit).also{
-                it.move(x,y,z)
-                it.components[TransformComponent::class.java]!!.scaleVector=Vector3(w,h,d)
-            }
-        }
-        val violet=0x554961
-        val hide=0x73647F
-        ball(dragonHead,"Neck",0f,.020f,-.020f,.098f,.130f,.098f,violet)
-        ball(dragonHead,"Brow",0f,.075f,0f,.145f,.091f,.105f,hide)
-        ball(dragonHead,"Muzzle",0f,.054f,.056f,.095f,.042f,.078f,violet)
+        dragonHead=group(root,"AshWyrm",0f,.291f,-.145f)
+        meshFurniture(dragonHead,"WyrmMask",WyrmSculpture.head(),finishes=WyrmSculpture.finishes)
+        meshFurniture(dragonHead,"WyrmEyes",WyrmSculpture.eyes(),lit=true)
+        dragonCrown=group(dragonHead,"AwakenedCrown",0f,0f,0f)
+        meshFurniture(dragonCrown,"WyrmCrest",WyrmSculpture.ascended(),lit=true)
         for(side in listOf(-1,1)){
-            val horn=geometry("wyrmHorn"){MeshResource.createCone(.066f,.013f)}
-            node(dragonHead,"CrownHorn",horn,brass).apply{
-                move(side*.039f,.133f,-.014f);angle(-19f,0f,-side*22f)
-            }
-            ball(dragonHead,"GoldenEye",side*.047f,.083f,.038f,.026f,.020f,.016f,0xFFCE71,true)
-            ball(dragonHead,"Pupil",side*.046f,.084f,.047f,.005f,.014f,.004f,shadow)
-            ball(dragonHead,"Nostril",side*.022f,.065f,.087f,.009f,.004f,.004f,shadow)
-            box(dragonHead,"CheekFin",side*.069f,.065f,-.009f,.031f,.042f,.012f,violet).angle(-15f,side*32f,-side*32f)
+            val wing=group(dragonHead,"CloudWing$side",side*.077f,.031f,-.038f)
+            meshFurniture(wing,"WingEtching$side",WyrmSculpture.wing(side),finishes=WyrmSculpture.finishes)
+            dragonWings+=wing
         }
         dragonHead.enabled=false
         for((i,t) in runeLocalTargets.withIndex()){
-            val sign=group(owners.getValue(stationFurniture[i]),"Rune$i",t.x,t.y,t.z).apply{resize(1.45f,1.45f,1.45f)}
-            val face=box(sign,"ObsidianToken",0f,0f,0f,.060f,.060f,.009f,iron)
-            face.angle(0f,0f,45f)
-            val mark=group(sign,"RuneGlow",0f,0f,.007f)
-            when(i){
-                0->{
-                    box(mark,"Upper",-.007f,.002f,0f,.005f,.034f,.002f,0xFFB65A,true).angle(0f,0f,-25f)
-                    box(mark,"Lower",.007f,.002f,0f,.005f,.034f,.002f,0xFFB65A,true).angle(0f,0f,25f)
-                }
-                1->{
-                    for(z in listOf(-.006f,.006f))box(mark,"Bar",0f,z,0f,.028f,.005f,.003f,0xFFE181,true)
-                }
-                2->{
-                    box(mark,"Post",0f,0f,0f,.005f,.030f,.003f,blue,true)
-                    box(mark,"Crossbar",0f,.006f,0f,.025f,.004f,.003f,blue,true)
-                }
-            }
-            val halo=box(sign,"ChosenRune",0f,0f,-.008f,.073f,.073f,.007f,0xFFDE8B,true)
-            halo.angle(0f,0f,45f)
+            val sign=group(owners.getValue(stationFurniture[i]),"Rune$i",t.x,t.y,t.z)
+            sign.angle(-18f,0f,0f)
+            meshFurniture(sign,"BronzeSeal",WyrmSculpture.seal(),finishes=WyrmSculpture.finishes)
+            meshFurniture(sign,"RuneMark$i",WyrmSculpture.glyph(i),lit=true)
+            val halo=group(sign,"ChosenRune",0f,0f,0f)
+            meshFurniture(halo,"SealHalo",WyrmSculpture.halo(),lit=true)
             sign.enabled=false
-            dragonRunes+=sign;litRunes+=halo
+            dragonRunes+=sign
+            litRunes+=halo
         }
     }
 
     private fun updateDragon(state:ForgeSceneState,now:Long){
-        if(wasDragon!=state.dragon || lastRune!=state.rune) {
+        if(wasDragon!=state.dragon || lastRune!=state.rune || lastAwake!=state.dragonAwake || lastEcho!=state.waitingForSeal) {
             if(state.dragon) dragonAt=now
             wasDragon=state.dragon
             lastRune=state.rune
+            lastAwake=state.dragonAwake
+            lastEcho=state.waitingForSeal
             dragonHead.enabled=state.dragon
+            dragonCrown.enabled=lastAwake
             dragonRunes.forEachIndexed{i,r->
                 r.enabled=state.dragon
                 litRunes[i].enabled=i==state.rune
             }
+            dragonFrame=-1L
         }
-        if(state.dragon && now-dragonAt<=600) {
-            val t=((now-dragonAt)/450f).coerceIn(0f,1f)
-            val ease=1-(1-t)*(1-t)
-            dragonHead.move(0f,.083f+.055f*ease,-.103f)
-            dragonHead.angle(18f*(1-ease),(state.rune.coerceIn(0,2)-1)*24f*ease,0f)
+        if(!state.dragon || dragonFrame==now/25L)return
+        dragonFrame=now/25L
+        val t=((now-dragonAt)/425f).coerceIn(0f,1f)
+        val recoil=sin(t*PI).toFloat()*(1f-t)
+        val motion=sin((now%2600L)*.00241661f)
+        val breath=if(lastAwake).012f else .007f
+        dragonHead.move(-.216f,.299f+motion*breath+.047f*recoil,-.146f-.028f*recoil)
+        val yaw=when(state.rune){1->27f;2->15f;else->4f}
+        dragonHead.angle(-16f+recoil*28f,yaw+3f*motion,-3f*motion)
+        val flourish=(if(lastAwake)16f else -2f)+motion*5f+recoil*25f
+        dragonWings[0].angle(0f,0f,-flourish)
+        dragonWings[1].angle(0f,0f,flourish)
+        litRunes.getOrNull(state.rune)?.let { halo ->
+            val turn=(now%3600L)*.1f
+            halo.angle(0f,0f,if(lastEcho)-2f*turn else turn)
+            val pulse=1f+.075f*sin((now%960L)*.006545f)+.23f*(1f-t)
+            halo.resize(pulse,pulse,1f)
         }
     }
     private fun buildOres() {
@@ -328,31 +422,12 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
             val mesh=shape("OreCrystal$i",mineral.points,mineral.triangles,mineral.uvs)
             val finish=listOf(ForgeFinish.MAGNETITE,ForgeFinish.STARSILVER,ForgeFinish.DRAGONCRYSTAL)[i]
             surface(finish,node(ore,"Core",mesh,colors[i],i==2))
-            for(k in 0..if(i==1)0 else 1){
-                val shard=node(ore,"Inclusion",mesh,colors[i],i==2)
-                surface(finish,shard)
-                if(i==1){
-                    shard.move(.014f,.005f,.005f)
-                    shard.resize(.48f,.44f,.65f)
-                    shard.angle(15f,40f,-48f)
-                }else{
-                    val side=if(k==0)-1f else 1f
-                    shard.move(side*.013f,-.008f,if(k==0).009f else -.010f)
-                    shard.resize(if(i==2).66f else .54f,if(i==2).75f else .54f,.62f)
-                    shard.angle(side*18f,35f+55f*k,-side*31f)
-                }
-            }
+            val seam=ForgeOreGeometry.inclusions(i)
+            node(ore,"MineralSeam",shape("MineralSeam$i",seam.points,seam.triangles,seam.uvs),ForgeOreGeometry.seamColor(i),true)
             ores+=ore
         }
-        oreFrame=group(trayRoot,"OreFocusCage",0f,0f,0f)
-        val tint=0xFFDC8C
-        val r=.066f
-        // A physical cuboid outline keeps the chosen ore legible from side views too.
-        for(a in listOf(-r,r))for(b in listOf(-r,r)) {
-            box(oreFrame,"XEdge",0f,a,b,2*r,.0022f,.0022f,tint,true)
-            box(oreFrame,"YEdge",a,0f,b,.0022f,2*r,.0022f,tint,true)
-            box(oreFrame,"ZEdge",a,b,0f,.0022f,.0022f,2*r,tint,true)
-        }
+        oreFrame=group(trayRoot,"OreFocusDiadem",0f,0f,0f)
+        meshFurniture(oreFrame,"OreHalo",ForgeSigils.oreHalo(),lit=true)
         oreFrame.enabled=false
     }
     fun heldPosition(position:Point?) {
@@ -577,9 +652,31 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
     }
     fun frame(state:ForgeSceneState,now:Long,sceneVisible:Boolean=true) {
         gallery(state)
+        if(boardHidden!=state.cleanShot){
+            boardHidden=state.cleanShot
+            boardRoot.enabled=!boardHidden
+        }
+        if(state.immersive && hearthTick!=now/50L){
+            hearthTick=now/50L
+            for((i,layer) in hearthLayers.withIndex()){
+                val t=(now%10000L)*.0006283185f
+                val size=.958f+.083f*sin((11+i*3)*t+i)+.054f*sin((23-i*2)*t)
+                layer.resize(1f,size,1f)
+                layer.move(.012f*sin(7*t+i),.779f*(1f-size),0f)
+            }
+            for((i,cinder) in cinders.withIndex()){
+                val t=((now+351L*i)%(1240L+137L*i))/(1240f+137f*i)
+                val x=.85f+.084f*(i-5)+.041f*sin(t*6.28f+i)
+                cinder.move(x,.861f+.625f*t,-2.865f-.135f*t)
+                val size=2.35f*sin(t*PI).toFloat()
+                cinder.resize(size+.01f,size*.76f+.01f,size+.01f)
+                cinder.angle(0f,0f,47f*sin(8f*t+i))
+            }
+        }
         val forging=sceneVisible && state.active && !state.materialMode && !state.dragon
+        ornaments(state,now,forging)
         val fire=fireClock.frame(forging,state.frenzyLeft,state.frenzySpan,state.strikeSerial,now)
-        showFrenzy(fire,now)
+        showFrenzy(if(state.reducedEffects)null else fire,now)
         updateDragon(state,now)
         if(oldOreMode!=state.materialMode || held!=state.heldMaterial || selected!=state.selected){
             oldOreMode=state.materialMode
@@ -604,7 +701,7 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
         }
         val nextGlow=(state.heat.coerceIn(0f,1f)*4).toInt()
         val heatChanged=glowing!=nextGlow
-        val nextHue=if(fire!=null)(fire.elapsed/100)%frenzySteel.size else -1
+        val nextHue=if(fire==null)-1 else if(state.reducedEffects)0 else (fire.elapsed/100)%frenzySteel.size
         if(heatChanged || glowOre!=state.forgedOre || hueStep!=nextHue){
             glowing=nextGlow;glowOre=state.forgedOre;hueStep=nextHue
             val hue=if(hueStep>=0)frenzySteel[hueStep] else when(glowOre) {
@@ -656,16 +753,31 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
         if(settled || now-lastAnim<16L)return
         lastAnim=now
         val t=((now-strikeAt)/470f).coerceIn(0f,1f)
+        val pulse=t/.42f
+        if(pulse<1f && !state.reducedEffects){
+            val index=if(precisionSparks)1 else 0
+            impactRings[1-index].enabled=false
+            impactRings[index].apply{
+                enabled=true
+                move(sparkOrigin.x,sparkOrigin.y+.004f+.008f*pulse,sparkOrigin.z)
+                val r=.25f+(if(precisionSparks)1.6f else .82f)*pulse
+                resize(r,1f,r)
+                angle(0f,56f*pulse,0f)
+            }
+        }else impactRings.forEach{if(it.enabled)it.enabled=false}
         bladeLift=sin(t*PI).toFloat()*(1-t)*.034f
         blade.move(BladeSpot.base.x,BladeSpot.base.y+bladeLift,BladeSpot.base.z)
         sparks.forEachIndexed {i,spark->
-            spark.enabled=t<.88f
+            spark.enabled=t<.88f && (!state.reducedEffects || i<4)
             if(t<.88f) {
                 val angle=i*2.39996f
-                val r=t*(.07f+(i%4)*.018f)
-                spark.move(sparkOrigin.x+cos(angle)*r,sparkOrigin.y+sin(t*PI).toFloat()*(.055f+(i%3)*.020f),
+                val r=t*(.078f+(i%4)*.023f)*(if(precisionSparks)1.28f else 1f)
+                val arc=t*(1f-t)*(.19f+(i%4)*.085f)
+                spark.move(sparkOrigin.x+cos(angle)*r,sparkOrigin.y+arc,
                     sparkOrigin.z+sin(angle)*r)
-                spark.angle(17f+95f*t,i*30f,i*37f)
+                spark.angle(0f,-angle*57.29578f, -22f-135f*t)
+                val scale=(1f-t)*if(precisionSparks)1.4f else 1f
+                spark.resize(scale,scale*(.9f+(i%3)*.34f),scale)
             }
         }
         settled=t>=1f
@@ -678,6 +790,10 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
                 val shell=group(roomFloor,"VaultedSmithy",0f,0f,0f)
                 meshFurniture(shell,"SmithyMasonry",GalleryWorkshop.room(),finishes=GalleryWorkshop.finishes)
                 meshFurniture(shell,"ClerestoryAndCoals",GalleryWorkshop.lights(),lit=true)
+                hearthLayers=meshFurniture(shell,"HearthFlames",GalleryWorkshop.flames(),lit=true)
+                val flake=ForgeSigils.fleck().surfaces.values.single()
+                val mesh=shape("ForgingFlake",flake.points,flake.triangles,flake.uvs)
+                repeat(11){i->cinders+=node(shell,"Cinder$i",mesh,if(i%2==0)0xFFD240 else 0xFF531C,true)}
                 smithy=shell
             }
             smithy?.enabled=lastImmersive
@@ -703,6 +819,7 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
                 bladeLift=0f;settled=true;lastSerial=state.strikeSerial
                 blade.move(BladeSpot.base.x,BladeSpot.base.y,BladeSpot.base.z)
                 sparks.forEach{it.enabled=false}
+                impactRings.forEach{it.enabled=false}
             }
             displaySword(forgedStyle,work,step)
             blade.enabled=work!=null
@@ -816,8 +933,8 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
             }
             val fittings=swordFittings.getOrPut(Triple(type,if(stage>=BladeStage.PATTERNED)a.motif else 0,stage)){
                 form.fittings(type,a.motif,stage).surfaces.map{(role,skin)->
-                    val pattern=if(role==ENGRAVING)a.motif else 0
-                    val detailed=if(role==TRIM || role==GEM || role==INK)stage.ordinal else 0
+                    val pattern=if(stage>=BladeStage.PATTERNED && role in listOf(ENGRAVING,TRIM,GEM,INK))a.motif else 0
+                    val detailed=if(role==TRIM || role==GEM || role==INK || role==POLISHED_EDGE)stage.ordinal else 0
                     val key="SwordFitting${type}_${pattern}_${detailed}_$role"
                     role to shape(key,skin.points,skin.triangles,skin.uvs)
                 }
@@ -866,7 +983,7 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
             }
             val p=stationFinish.getOrPut(mapped to tint){
                 val floor=when{variant==0->.63f;mapped==coat->.42f;else->.26f}
-                dyeMaterial(mapped).also{dye(it,tint,.10f,floor)}
+                dyeMaterial(mapped).also{dye(it,tint,.025f,floor)}
             }
             assign(e,p)
         }
@@ -1012,7 +1129,7 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
     override fun close(){
         if(closed)return
         closed=true
-        runCatching{hammer?.close()};runCatching{hammerEcho?.close()}
+        runCatching{hammer?.close()};runCatching{hammerEcho?.close()};runCatching{sampleHammer?.close()}
         runCatching{if(root.valid)root.destroy()}
 
         for(m in dyeMaterials)runCatching{if(m.valid)m.close()}

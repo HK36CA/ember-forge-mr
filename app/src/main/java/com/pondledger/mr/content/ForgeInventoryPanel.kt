@@ -99,6 +99,8 @@ internal fun ShopPanel(s: ForgeSession) {
     val wearing = equipped.id == shown.id
     val owned = shown.id in account.ownedSkins
     val affordable = account.coins >= shown.price
+    val previewing = s.trySkin != null
+    LaunchedEffect(shown.id, previewing) { if (previewing) s.fitting(shown) }
 
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp)) {
         val narrow = maxWidth < 585.dp
@@ -109,6 +111,10 @@ internal fun ShopPanel(s: ForgeSession) {
                     Caption(if (hammer) "锤子皮肤商店" else "家具外观商店", emphasis = true, maxLines = 1)
                     Caption("余额  ${compactPoints(account.coins)} 金币", muted = true, maxLines = 1)
                 }
+                Key(if (previewing) "退出预览" else if (hammer) "实景看锤" else "预览整套", current = previewing) {
+                    s.fitting(if (previewing) null else shown)
+                }
+                if (previewing) Key("隐藏面板 12 秒", click = s::frameShot)
                 Key(if (hammer) "看家具外观" else "看锤子皮肤") {
                     slot = if (hammer) SkinSlot.BENCH else SkinSlot.HAMMER
                 }
@@ -145,7 +151,7 @@ internal fun ShopPanel(s: ForgeSession) {
             }
             val preview: @Composable () -> Unit = {
                 EquipmentPreview(slot, shown.appearance, shown.variant, Modifier.fillMaxWidth().height(if (narrow) 58.dp else 74.dp))
-                Caption(shown.title, emphasis = true)
+                Caption(if (previewing) "试览中 · ${shown.title}" else shown.title, emphasis = true)
                 Caption(if (hammer) "锻造加成  ${shown.detail}" else shown.detail)
                 if (!hammer) {
                     val setCost = account.workshopSetPrice(shown.variant)
@@ -218,6 +224,11 @@ internal fun AchievementPanel(s: ForgeSession) {
                     val title = if (secrets && !unlocked) "未揭晓" else badge.title
                     val progress = if (unlocked) null else when (badge) {
                         ForgeAchievement.PRECISE -> "本契约 ${s.game?.precisionHits ?: 0}/12"
+                        ForgeAchievement.EYES -> "本契约 ${s.game?.eyesOnSteel ?: 0}/20"
+                        ForgeAchievement.CHAIN -> "最长 ${s.game?.longestChain ?: 0}/5"
+                        ForgeAchievement.CABINET -> "已置顶 ${s.account.collection.count { it.favorite }}/6"
+                        ForgeAchievement.SCHOLAR -> "最高 ${s.account.guild.ranks.maxOrNull() ?: 0}/3 阶"
+                        ForgeAchievement.FAITHFUL -> "当前 ${s.game?.clearDays ?: 0}/3 天"
                         ForgeAchievement.FOUR_FORMS -> "馆藏 ${s.account.collection.map { it.look.appearance.shape }.distinct().size}/4 种"
                         else -> null
                     }
@@ -235,7 +246,8 @@ internal fun AchievementPanel(s: ForgeSession) {
 @Composable
 internal fun CollectionPanel(s: ForgeSession, shelf: SwordShelf) {
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 17.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Header("藏剑架", "馆藏 ${shelf.all.size} 把", s::back)
+        val pins = shelf.all.count { it.favorite }
+        Header("藏剑架", "馆藏 ${shelf.all.size} 把    ·    置顶 $pins / 6", s::back)
         val sword = shelf.items.getOrNull(shelf.focus)
         if (sword == null) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -248,7 +260,7 @@ internal fun CollectionPanel(s: ForgeSession, shelf: SwordShelf) {
                     shelf.items.chunked(2).forEach { pair ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             pair.forEach { item ->
-                                Key(item.name, Modifier.weight(1f), current = item.id == sword.id) { s.displaySword(item.id) }
+                                Key(if (item.favorite) "★ ${item.name}" else item.name, Modifier.weight(1f), current = item.id == sword.id) { s.displaySword(item.id) }
                             }
                             if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
@@ -265,8 +277,57 @@ internal fun CollectionPanel(s: ForgeSession, shelf: SwordShelf) {
                 Key("上一架", enabled = shelf.page > 0) { s.displaySword(shelf.all[(shelf.page - 1) * swordsPerShelf].id) }
                 Caption("第 ${shelf.page + 1} / ${shelf.count} 架")
                 Key("下一架", enabled = shelf.page + 1 < shelf.count) { s.displaySword(shelf.all[(shelf.page + 1) * swordsPerShelf].id) }
+                Spacer(Modifier.weight(1f))
+                Key(if (sword.favorite) "取消置顶" else "置顶", enabled = sword.favorite || pins < 6) { s.pinSword(sword.id) }
+                Key("上砧鉴赏", current = true) { s.inspect(sword.id) }
             }
         }
+    }
+}
+
+@Composable
+internal fun ShowcasePanel(s: ForgeSession, shelf: SwordShelf) {
+    val item = shelf.items.getOrNull(shelf.focus) ?: return
+    val index = shelf.page * swordsPerShelf + shelf.focus
+    Column(Modifier.fillMaxSize().padding(horizontal = 25.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Header("炉前鉴赏", "第 ${index+1} / ${shelf.all.size} 把    ·    锻造已暂停", s::back)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Caption("${item.name}  +${item.grade}     ·     ${item.look.styleName}", emphasis = true)
+            Caption(if (item.forgedDay > 0) "第 ${item.forgedDay} 日入藏     ${Ore.entries.getOrNull(item.ore)?.title.orEmpty()}     精准 ${item.makerMarks} 锤     ${item.temper.label}" else "旧藏     ·     ${Ore.entries.getOrNull(item.ore)?.title.orEmpty()}")
+            Caption("入藏剑值  ${points(item.value)}", muted = true, maxLines = 10)
+            Caption("看向铁砧上方。可绕到侧面近看，或用下方按钮切换角度。", muted = true)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Key("上一把", enabled = shelf.all.size > 1) { s.displaySword(shelf.all[(index + shelf.all.size - 1) % shelf.all.size].id) }
+            Key("下一把", enabled = shelf.all.size > 1) { s.displaySword(shelf.all[(index + 1) % shelf.all.size].id) }
+            Key("隐藏面板 12 秒", click = s::frameShot)
+            Spacer(Modifier.weight(1f))
+            Key(if (s.viewAngle < 0) "定格正面" else "转 90°", current = s.viewAngle >= 0, click = s::turnSword)
+            Key("自动旋转", current = s.viewAngle < 0, click = s::spinSword)
+        }
+    }
+}
+
+@Composable
+internal fun GuildPanel(s: ForgeSession) {
+    val guild = s.account.guild
+    Column(Modifier.fillMaxSize().padding(horizontal = 25.dp, vertical = 17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Header("工会研习", "${guild.title}    ·    可用 ${guild.stamps} 枚印章    ·    累计 ${guild.earned} 枚", s::back)
+        Caption("每日完贡、交付加急单各得一枚，解开全部龙印再得三枚。")
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CraftStudy.entries.forEach { topic ->
+                val price = guild.price(topic)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Caption(topic.title, emphasis = true)
+                    Caption("${guild.level(topic)} / 3")
+                    Box(Modifier.weight(1f)) { Caption(topic.effect, muted = true) }
+                    Key(if (price == null) "已精通" else "研习 · $price 枚", current = price != null && price <= guild.stamps,
+                        enabled = price != null && price <= guild.stamps) { s.study(topic) }
+                }
+            }
+        }
+        Caption("三个存档共享研习成果。新等级从下一份新契约起生效。", muted = true)
     }
 }
 

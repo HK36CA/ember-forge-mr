@@ -31,14 +31,17 @@ data class Commission(
             Request("守炉徽记", Ore.IRON, 1, 1)
         )
 
-        fun forDay(day: Int, quota: BigInteger): Commission {
+        fun forDay(day: Int, quota: BigInteger, express: Boolean = false, envoy: Boolean = false): Commission {
             val index = (day.coerceAtLeast(1) - 1) % requests.size
             val request = requests[index]
             val grade = request.grade + if (request.grade > 0) (day / 7).coerceIn(0, 2) else 0
             val hits = request.hits + if (request.hits > 0 && day >= 13) 1 else 0
             val percent = 10 + (grade.coerceAtMost(4) * 2) + (hits.coerceAtMost(3) * 3)
             val reward = ((quota * percent.toBigInteger() + 99.toBigInteger()) / 100.toBigInteger()).max(3.toBigInteger())
-            return Commission(request.title, request.ore, grade, hits, reward)
+            val fee = if (envoy) reward.shiftLeft(1) else reward
+            if (!express) return Commission(request.title, request.ore, grade, hits, fee)
+            val alternate = Ore.entries[(request.ore.ordinal + 1) % Ore.entries.size]
+            return Commission("加急·${request.title}", alternate, grade + 2, hits + 2, fee * 3.toBigInteger())
         }
     }
 }

@@ -116,7 +116,36 @@ data class ForgeSkin(val slot: SkinSlot, val variant: Int, val title: String, va
         fun standard(slot: SkinSlot) = catalog.first { it.slot == slot && it.variant == 0 }
     }
 }
-data class CollectedSword(val id: String, val name: String, val grade: Int, val value: BigInteger, val ore: Int, val look: BladeLook)
+data class CollectedSword(
+    val id: String, val name: String, val grade: Int, val value: BigInteger, val ore: Int, val look: BladeLook,
+    val forgedDay: Int = 0, val makerMarks: Int = 0, val temper: Temper = Temper.NONE, val favorite: Boolean = false
+)
+
+enum class CraftStudy(val title: String, val effect: String) {
+    HEARTH("余火风箱", "每层让新坯自带一格蓄能"),
+    SCALES("星纹秤", "每层让进贡时的剑值多计 6%"),
+    CLOCK("摆轮钟", "每层将入神延长 0.3 秒")
+}
+
+data class Guild(val stamps: Int = 0, val earned: Int = 0, val ranks: List<Int> = List(CraftStudy.entries.size) { 0 }) {
+    fun level(study: CraftStudy) = ranks[study.ordinal]
+    fun price(study: CraftStudy) = listOf(1, 3, 6).getOrNull(level(study))
+    fun credit(amount: Int) = if (amount <= 0) this else copy(stamps = stamps + amount, earned = earned + amount)
+    fun study(technique: CraftStudy): Guild {
+        val cost = price(technique) ?: return this
+        if (cost > stamps) return this
+        val upgraded = ranks.toMutableList()
+        upgraded[technique.ordinal]++
+        return copy(stamps = stamps - cost, ranks = upgraded)
+    }
+    val title get() = when {
+        earned >= 30 -> "大工匠"
+        earned >= 14 -> "铸印师"
+        earned >= 6 -> "掌炉师"
+        earned >= 1 -> "见习匠"
+        else -> "学徒"
+    }
+}
 
 data class ForgeAccount(
     val coins: BigInteger = BigInteger.ZERO,
@@ -128,9 +157,18 @@ data class ForgeAccount(
     val selectedRelics: List<Int> = List(Relic.entries.size){0},
     val displaySwordId: String? = null,
     val sourceSlot: Int? = null,
-    val achievements: Set<ForgeAchievement> = emptySet()
+    val achievements: Set<ForgeAchievement> = emptySet(),
+    val guild: Guild = Guild()
 ) {
     val displaySword get() = collection.firstOrNull { it.id == displaySwordId }
+    val exhibition get() = collection.sortedByDescending { it.favorite }
+    fun pinSword(id: String): ForgeAccount {
+        val chosen = collection.firstOrNull { it.id == id } ?: return this
+        if (!chosen.favorite && collection.count { it.favorite } >= 6) return this
+        return copy(collection = collection.map { if (it.id == id) it.copy(favorite = !it.favorite) else it },
+            displaySwordId = id)
+    }
+    fun earn(amount: Int) = if (amount > 0) copy(guild = guild.credit(amount)) else this
     fun equippedSkin(slot: SkinSlot) = equipped[slot]?.let(ForgeSkin::find)?.takeIf { it.slot == slot && it.id in ownedSkins } ?: ForgeSkin.standard(slot)
     fun buy(id: String): ForgeAccount {
         val skin = ForgeSkin.find(id) ?: return this
@@ -179,17 +217,18 @@ data class ForgeAccount(
 internal data class ForgeLedger(val game: ForgeGame, val account: ForgeAccount) {
     fun sell(): ForgeLedger {
         if (game.phase != Phase.FORGE) return this
-        return ForgeLedger(game.spendSword("出售${game.swordName}，账户 +${compactPoints(game.value)}。今日贡盘未增加。"),
-            account.copy(coins = account.coins + game.value, record = maxOf(account.record, game.value)))
+        return ForgeLedger(game.spendSword("出售${game.swordName}，账户 +${compactPoints(game.sellValue)}。今日贡盘未增加。"),
+            account.copy(coins = account.coins + game.sellValue, record = maxOf(account.record, game.value)))
     }
     fun collect(): ForgeLedger {
         if (game.phase != Phase.FORGE || game.bladeStage == BladeStage.BLANK) return this
-        val sword = CollectedSword(java.util.UUID.randomUUID().toString(), game.swordName, game.grade, game.value, game.ore, game.look)
+        val sword = CollectedSword(java.util.UUID.randomUUID().toString(), game.swordName, game.grade, game.value, game.ore, game.look,
+            game.day, game.bladePrecisionHits, game.temper)
         return ForgeLedger(game.spendSword("${sword.name}收入藏剑架，已按完整装饰陈列。"),account.copy(
             collection = listOf(sword) + account.collection, displaySwordId = sword.id, record = maxOf(account.record, game.value)))
     }
     fun bell(): ForgeLedger {
         if (game.phase != Phase.DUSK) return this
-        return ForgeLedger(game.ringBell(),account.copy(coins = account.coins + game.surplusPayout))
+        return ForgeLedger(game.ringBell(),account.copy(coins = account.coins + game.surplusPayout).earn(game.bellStamps))
     }
 }

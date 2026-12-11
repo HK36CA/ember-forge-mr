@@ -57,16 +57,16 @@ internal object AnvilDeck {
     }
 }
 
-/** Visual castings in the original anvil and blade-fitting frames. */
+/** The casting is authored in furnace-local coordinates and then fitted to AnvilDeck. */
 internal object ForgeAnvilGeometry {
     private const val CAST = 0x485561
     private const val BLUE_IRON = 0x323F47
     private const val GROUND = 0xABB7BC
     private const val GOLD = 0xC39B5F
-    private const val WRAP = 0x6B4439
+
     private const val WINDING = 0xB67D55
     val finishes = mapOf(CAST to ForgeFinish.IRON, BLUE_IRON to ForgeFinish.BLUED, GROUND to ForgeFinish.STEEL,
-        GOLD to ForgeFinish.BRASS, WRAP to ForgeFinish.LEATHER, WINDING to ForgeFinish.COPPER)
+        GOLD to ForgeFinish.BRASS, WINDING to ForgeFinish.COPPER)
 
     private class Section(val points:List<Point>,val finish:Int)
     private fun length(v:Point)=sqrt(v.dot(v))
@@ -153,102 +153,108 @@ internal object ForgeAnvilGeometry {
         add(profile.last())
     }
 
-    fun casting()=FurnitureGeometry().apply {
-        // The bearing plane determines the resting height of the workpiece and the ore drop target.
+    fun casting() = FurnitureGeometry().apply {
+        // The waist is shorter at the front and leans towards the horn. A dark shoe,
+        // two polished lands and a hot-worked rolled rim surround the original bearing plane.
         shell(sweepWaist(listOf(
-            slab(.0023f,-.001f,.071f,.041f,.011f,BLUE_IRON),
-            slab(.0044f,-.001f,.075f,.044f,.011f,CAST),
-            slab(.0115f,-.001f,.074f,.043f,.010f,CAST),
-            slab(.0165f,-.001f,.068f,.039f,.011f,CAST),
-            slab(.0212f,-.001f,.059f,.035f,.012f,CAST),
-            slab(.0285f,-.001f,.050f,.031f,.012f,CAST),
-            slab(.0385f,-.002f,.043f,.027f,.012f,CAST),
-            slab(.0505f,-.004f,.041f,.0257f,.012f,CAST),
-            slab(.0576f,-.004f,.043f,.0266f,.011f,CAST),
-            slab(.0648f,-.002f,.050f,.030f,.010f,CAST),
-            slab(.0714f,-.001f,.061f,.034f,.009f,CAST),
-            slab(.0768f,-.002f,.072f,.0375f,.008f,CAST),
-            slab(.0804f,-.005f,.0825f,.0395f,.005f,CAST),
-            slab(.0842f,-.005f,.0870f,.0425f,.0038f,BLUE_IRON),
-            slab(.0894f,-.005f,.0875f,.0435f,.0032f,GROUND),
-            slab(.0966f,-.005f,.0875f,.0435f,.0032f,GROUND),
-            slab(AnvilDeck.CAST_TOP,AnvilDeck.CAST_X,AnvilDeck.CAST_HALF_X,AnvilDeck.CAST_HALF_Z,.0033f,BLUE_IRON)
+            slab(.0023f, .001f, .071f, .041f, .011f, BLUE_IRON),
+            slab(.0050f, .001f, .074f, .043f, .009f, GROUND),
+            slab(.0090f, .001f, .074f, .043f, .009f, CAST),
+            slab(.0145f, .001f, .067f, .040f, .010f, CAST),
+            slab(.0195f, .000f, .058f, .036f, .011f, CAST),
+            slab(.0264f, -.001f, .045f, .030f, .012f, CAST),
+            slab(.0360f, -.003f, .037f, .024f, .011f, CAST),
+            slab(.0477f, -.006f, .035f, .022f, .010f, CAST),
+            slab(.0550f, -.007f, .037f, .023f, .010f, CAST),
+            slab(.0648f, -.006f, .046f, .028f, .010f, CAST),
+            slab(.0714f, -.006f, .056f, .032f, .009f, CAST),
+            slab(.0750f, -.005f, .067f, .035f, .008f, CAST),
+            slab(.0776f, -.005f, .080f, .039f, .005f, BLUE_IRON),
+            slab(.0803f, -.005f, .086f, .042f, .004f, GOLD),
+            slab(.0820f, -.005f, .086f, .042f, .004f, BLUE_IRON),
+            slab(.0858f, -.005f, .087f, .043f, .0035f, CAST),
+            slab(.0915f, -.005f, .087f, .043f, .0035f, GROUND),
+            slab(.0935f, -.005f, .088f, .044f, .0035f, GROUND),
+            slab(.0968f, -.005f, .088f, .044f, .0035f, GROUND),
+            slab(AnvilDeck.CAST_TOP, AnvilDeck.CAST_X, AnvilDeck.CAST_HALF_X,
+                AnvilDeck.CAST_HALF_Z, .0033f, BLUE_IRON)
         )))
-        // Forged pads extend from the lower casting and land on the existing bedding.
-        for(sx in listOf(-1,1))for(sz in listOf(-1,1)){
-            val x=sx*.058f
-            val z=sz*.034f
-            fun pad(scale:Float,y:Float,finish:Int)=Section(List(12){i->
-                val a=2*PI*i/12
-                Point(x+scale*.023f*cos(a).toFloat(),y,z-scale*.017f*sin(a).toFloat())
-            },finish)
-            shell(listOf(pad(.91f,.0023f,BLUE_IRON),pad(1f,.0043f,CAST),
-                pad(.97f,.010f,CAST),pad(.68f,.015f,CAST)))
-            turn(sx*.065f,.015f,sz*.042f,8,Turn(0f,.0037f,BLUE_IRON),
-                Turn(.0016f,.0037f,GROUND),Turn(.0021f,.0028f,BLUE_IRON))
+
+        for (sx in listOf(-1f, 1f)) for (sz in listOf(-1f, 1f)) {
+            val x = sx * .063f
+            val z = sz * .0365f
+            fun lug(scale: Float, y: Float, finish: Int) = Section(List(10) { i ->
+                val a = 2 * PI * i / 10
+                Point(x + scale * .0155f * cos(a).toFloat(), y, z - scale * .0128f * sin(a).toFloat())
+            }, finish)
+            shell(listOf(lug(.93f, .0023f, BLUE_IRON), lug(1f, .0047f, GROUND),
+                lug(1f, .0085f, CAST), lug(.86f, .014f, CAST), lug(.69f, .0161f, BLUE_IRON)))
+            turn(x, .0158f, z, 12, Turn(0f, .0064f, WINDING), Turn(.0016f, .0064f, GOLD),
+                Turn(.0023f, .0055f, GOLD))
+            turn(x, .0178f, z, 6, Turn(0f, .0045f, BLUE_IRON), Turn(.0030f, .0045f, GROUND),
+                Turn(.0040f, .0035f, CAST))
+
+            // Four curved reinforcing ribs carry a narrow bright arris from the foot to the upper ledge.
+            val ribs = listOf(
+                slab(.012f, x * .90f, .0063f, .004f, .0014f, BLUE_IRON),
+                slab(.021f, sx * .048f, .0057f, .004f, .0014f, BLUE_IRON),
+                slab(.035f, sx * .0335f - .003f, .0045f, .0038f, .0014f, BLUE_IRON),
+                slab(.045f, sx * .031f - .005f, .0043f, .0035f, .0014f, BLUE_IRON),
+                slab(.054f, sx * .033f - .006f, .0047f, .0036f, .0014f, BLUE_IRON),
+                slab(.065f, sx * .043f - .006f, .0054f, .0036f, .0014f, BLUE_IRON),
+                slab(.074f, sx * .057f - .005f, .0064f, .0037f, .0014f, BLUE_IRON),
+                slab(.078f, sx * .065f - .005f, .007f, .004f, .0015f, BLUE_IRON)
+            )
+            val offsets = listOf(.034f, .030f, .023f, .020f, .0215f, .026f, .033f, .037f)
+            shell(ribs.mapIndexed { i, ring ->
+                Section(ring.points.map { p -> p.copy(z = p.z + sz * offsets[i]) }, ring.finish)
+            })
         }
-        // Progressively flattened sections merge into the underside of the face at the horn root.
+
+        // The horn is a progressive ellipse with a bright stepped ferrule and a dark root.
+        fun horn(x: Float, y: Float, r: Float, w: Float, finish: Int, flatness: Float = 1f) =
+            xSection(x, y, 0f, r, w, 20, finish, flatness)
         shell(listOf(
-            xSection(-.145f,.0880f,0f,.0010f,.0017f,18,GROUND),
-            xSection(-.141f,.0876f,0f,.0021f,.0036f,18,GROUND),
-            xSection(-.131f,.0863f,0f,.0045f,.0080f,18,GROUND),
-            xSection(-.117f,.0842f,0f,.0080f,.0140f,18,GROUND,.90f),
-            xSection(-.103f,.0820f,0f,.0115f,.0215f,18,GROUND,.80f),
-            xSection(-.091f,.0806f,0f,.0140f,.0280f,18,BLUE_IRON,.73f),
-            xSection(-.079f,.0805f,0f,.0159f,.0346f,18,CAST,.68f),
-            xSection(-.071f,.0810f,0f,.0155f,.0365f,18,CAST,.67f)
+            horn(-.144f, .089f, .0012f, .0017f, GROUND),
+            horn(-.142f, .088f, .0023f, .0037f, GROUND),
+            horn(-.132f, .085f, .0058f, .0095f, GROUND),
+            horn(-.118f, .082f, .010f, .016f, GROUND, .89f),
+            horn(-.108f, .080f, .013f, .021f, CAST, .82f),
+            horn(-.104f, .0797f, .014f, .023f, GOLD, .80f),
+            horn(-.102f, .079f, .0148f, .024f, BLUE_IRON, .78f),
+            horn(-.098f, .078f, .0159f, .026f, BLUE_IRON, .76f),
+            horn(-.094f, .077f, .0167f, .029f, CAST, .74f),
+            horn(-.088f, .076f, .017f, .033f, CAST, .69f),
+            horn(-.072f, .076f, .017f, .035f, CAST, .65f)
         ))
+        for (side in listOf(-1f, 1f)) hallmark(side)
     }
 
-    fun fittings()=FurnitureGeometry().apply {
-        val centerY=.00165f
-        fun guard(t:Float):Section {
-            val a=abs(t)
-            // A thicker central socket flows out to two narrow swept tips.
-            val width=.0047f-.0021f*a-.0015f*a*a
-            val height=.0055f-.0031f*a-.0012f*a*a
-            return Section(List(12){i->
-                val theta=2*PI*i/12
-                Point(.0529f-.0073f*a*a+width*cos(theta).toFloat(),
-                    centerY+.001f*a+height*sin(theta).toFloat(),t*.0364f)
-            },GOLD)
+    /** A maker's mark sits below the deck on both cheeks, framed by a raised octagonal bezel. */
+    private fun FurnitureGeometry.hallmark(side: Float) {
+        val x = -.005f
+        val y = .047f
+        fun ring(z: Float, radius: Float, finish: Int, points: Int = 12): Section =
+            Section(List(points) { i ->
+                val a = side * 2 * PI * i / points + PI / points
+                Point(x + radius * cos(a).toFloat(), y + radius * 1.70f * sin(a).toFloat(), side * z)
+            }, finish)
+        shell(listOf(ring(.021f, .0165f, CAST), ring(.0270f, .0168f, BLUE_IRON),
+            ring(.0283f, .0159f, GOLD), ring(.0291f, .0146f, GOLD), ring(.0288f, .0134f, BLUE_IRON)))
+        val rays = surfaces.getOrPut(GOLD) { FurnitureSurface() }
+        val shade = surfaces.getOrPut(WINDING) { FurnitureSurface() }
+        fun polar(angle: Double, r: Float, z: Float) = Point(x + r * cos(angle).toFloat(),
+            y + r * 1.70f * sin(angle).toFloat(), side * z)
+        val center = Point(x, y, .0318f * side)
+        for (i in 0 until 8) {
+            val angle = side * i * PI / 4
+            val tip = polar(angle, if (i % 2 == 0) .012f else .008f, .0291f)
+            val a = polar(angle - side * PI / 8, .0037f, .0294f)
+            val b = polar(angle + side * PI / 8, .0037f, .0294f)
+            rays.face(listOf(center, a, tip))
+            shade.face(listOf(center, tip, b))
         }
-        shell(listOf(-1f,-.94f,-.81f,-.59f,-.34f,-.16f,0f,.16f,.34f,.59f,.81f,.94f,1f).map(::guard))
-        shell(listOf(xSection(.050f,centerY,0f,.0048f,.0132f,10,GOLD),
-            xSection(.0529f,centerY,0f,.0056f,.0126f,10,GOLD),
-            xSection(.0556f,centerY,0f,.0053f,.0098f,10,GOLD),
-            xSection(.0580f,centerY,0f,.0050f,.0075f,10,GOLD)))
-
-        fun swell(t:Float)=sin(PI*t).toFloat()
-        fun gripX(t:Float)=.0578f+.0426f*t
-        fun gripY(t:Float)=.00415f+.00135f*swell(t)
-        fun gripZ(t:Float)=.00555f+.0021f*swell(t)
-        shell((0..8).map{i->
-            val t=i/8f
-            xSection(gripX(t),centerY,0f,gripY(t),gripZ(t),18,WRAP)
-        })
-        // One copper winding follows the oval leather section and terminates beneath the ferrules.
-        val winding=(0..52).map { i->
-            val t=i/52f
-            val a=2*PI*(3.75*t+.12f)
-            val c=cos(a).toFloat();val s=sin(a).toFloat()
-            Section(List(6){j->
-                val b=2*PI*j/6
-                val along=-.00037f*sin(b).toFloat()
-                val radial=.00041f*cos(b).toFloat()
-                Point(gripX(t)+along,centerY+(gripY(t)+.00013f+radial)*c,(gripZ(t)+.00013f+radial)*s)
-            },WINDING)
-        }
-        shell(winding)
-        for(x in listOf(.0578f,.0988f))shell(listOf(
-            xSection(x,centerY,0f,.0049f,.0068f,18,WINDING),
-            xSection(x+.00065f,centerY,0f,.0053f,.0073f,18,GOLD),
-            xSection(x+.0021f,centerY,0f,.0050f,.0068f,18,GOLD)
-        ))
-        shell(listOf(xSection(.1000f,centerY,0f,.0044f,.0058f,8,GOLD),
-            xSection(.1017f,centerY,0f,.0057f,.0088f,8,GOLD),
-            xSection(.1050f,centerY,0f,.0077f,.0118f,8,GOLD),
-            xSection(.1083f,centerY,0f,.0062f,.0092f,8,GOLD),
-            xSection(.1118f,centerY,0f,.0025f,.0038f,8,GOLD)))
+        shell(listOf(ring(.0310f, .0029f, BLUE_IRON, 8), ring(.032f, .0027f, GROUND, 8),
+            ring(.033f, .0018f, GROUND, 8)))
     }
 }

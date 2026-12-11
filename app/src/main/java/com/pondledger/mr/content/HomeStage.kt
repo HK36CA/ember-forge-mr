@@ -38,15 +38,31 @@ fun HomeStage() {
     var hadFocus by remember { mutableStateOf(false) }
     DisposableEffect(session) { onDispose { session.close() } }
     LaunchedEffect(focused) {
+        session.setForeground(focused)
         if (focused) { hadFocus = true; session.refreshPermission() }
         else if (hadFocus) session.pause()
     }
     val g = session.game
     val account = session.account
-    val shelf = remember(account.collection, account.displaySwordId) { SwordShelf(account.collection, account.displaySwordId) }
-    val mountedSkins = remember(account.equipped) { SkinSlot.entries.associateWith { account.equippedSkin(it).variant } }
+    val shelf = remember(account.collection, account.displaySwordId) { SwordShelf(account.exhibition, account.displaySwordId) }
+    val viewing = session.page == Page.SHOWCASE
+    val trying = session.trySkin.takeIf { session.page == Page.SHOP }
+    LaunchedEffect(session.cleanShot, focused, session.page) {
+        if (session.cleanShot) {
+            if (focused && (viewing || trying != null)) delay(12000)
+            session.restoreBoard()
+        }
+    }
+    val mountedSkins = remember(account.equipped, trying) {
+        SkinSlot.entries.associateWith {
+            if (trying != null && trying.slot != SkinSlot.HAMMER && it != SkinSlot.HAMMER) trying.variant
+            else account.equippedSkin(it).variant
+        }
+    }
     val exhibited = remember(shelf) { shelf.items.map { it.look } }
     val ticking = session.page == Page.TABLE && g?.phase == Phase.FORGE && g.isFrenzy
+    val intense = ticking || (session.page == Page.TABLE && g?.phase == Phase.DRAGON)
+    LaunchedEffect(session.immersive, intense, focused) { session.soundscape(intense) }
     LaunchedEffect(session.page, focused, ticking) {
         if (!focused) return@LaunchedEffect
         if (session.page == Page.DEVICES) while (isActive) { session.refreshPermission(); delay(650) }
@@ -70,20 +86,26 @@ fun HomeStage() {
             heat = if (g?.isFrenzy == true) 1f else (.26f + .065f * (g?.grade ?: 0)).coerceAtMost(.96f),
             materialMode = session.workshop.editing || g?.phase == Phase.MATERIAL,
             heldMaterial = if (session.workshop.editing) -1 else g?.held ?: -1,
-            dragon = !session.workshop.editing && g?.phase == Phase.DRAGON, rune = if (g?.phase == Phase.DRAGON) g.rune else -1,
+            dragon = session.page == Page.TABLE && g?.phase == Phase.DRAGON, rune = if (g?.phase == Phase.DRAGON) g.rune else -1,
+            dragonAwake = g?.dragonAwake == true, waitingForSeal = g?.waitingForSeal == true,
             precisionOn = session.page == Page.TABLE && g?.phase == Phase.FORGE, spotT = g?.spotT ?: .5f,
             panelStrikeSerial = session.panelStrikeSerial, panelPrecise = session.panelPrecise,
             assistedSwing = session.assistedSwing, forgedOre = g?.ore ?: -1,
             frenzyLeft = g?.frenzyMs ?: 0, frenzySpan = g?.frenzyDurationMs ?: 4000,
             bladeLook = g?.look, bladeStrikes = g?.strikes ?: 0,
-            hasWorkpiece = g?.phase == Phase.FORGE || g?.phase == Phase.RELICS,
+            hasWorkpiece = !viewing && trying == null && (g?.phase == Phase.FORGE || g?.phase == Phase.RELICS),
+            previewHammer = trying?.takeIf { it.slot == SkinSlot.HAMMER }?.variant ?: -1,
+            cleanShot = session.cleanShot && focused && (viewing || trying != null),
+            reducedEffects = session.reducedEffects, haptics = session.haptics,
+            inspected = if (viewing) shelf.items.getOrNull(shelf.focus)?.look else null, viewAngle = session.viewAngle,
+            temper = g?.temper ?: Temper.NONE, chain = g?.chain ?: 0, ward = g?.ward == true,
             displaySwords = exhibited, displayFocus = shelf.focus,
             workshopSkins = mountedSkins, immersive = session.immersive,
             gazeDwellPercent = g?.gazeDwellPercent ?: 100, gazeRadiusScale = g?.gazeRadiusScale ?: 1f
         ),
         workshop = session.workshop,
-        tablePage = session.page == Page.TABLE && g?.phase in listOf(Phase.FORGE,Phase.MATERIAL,Phase.DRAGON),
-        menuKey = session.page.ordinal * 32 + (if(session.page==Page.TABLE) g?.phase?.ordinal ?: 0 else 0),
+        tablePage = viewing || trying != null || (session.page == Page.TABLE && g?.phase in listOf(Phase.FORGE,Phase.MATERIAL,Phase.DRAGON)),
+        menuKey = session.page.ordinal * 32 + (if (trying != null) 31 else if(session.page==Page.TABLE) g?.phase?.ordinal ?: 0 else 0),
         menuDistance = session.menuDistance,
         ledger = { WorkshopBoardSample(g,session.workshop.editing) },
         onRecall = session::editWorkshop, onMix = session::updateMix, onRoomRelocated = session::pause,
@@ -121,7 +143,7 @@ private fun ForgePanel(s: ForgeSession, shelf: SwordShelf) {
                     Text("余烬工坊", color = ForgeSwatch.MenuCream.color, style = PicoTheme.typography.displayMedium.copy(
                         fontSize = 47.sp, lineHeight = 57.sp, fontWeight = FontWeight.Bold))
                     Column(Modifier.weight(1f)) {
-                        CopyLine("金币  ${compactPoints(s.account.coins)}", accent = true)
+                        CopyLine("${s.account.guild.title}   ·   ${compactPoints(s.account.coins)} 金币", accent = true)
                         if (s.record.signum() > 0) CopyLine("最高剑值  ${compactPoints(s.record)}")
                     }
                     Action("锤子皮肤商店", true, s::openHammerShop)
@@ -136,11 +158,13 @@ private fun ForgePanel(s: ForgeSession, shelf: SwordShelf) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (s.canContinue) Action("继续契约", true, s::resume)
                         Action("三日短约", !s.canContinue) { s.start(3) }
+                        Action("七夜巡炉") { s.start(7) }
                         Action("二十四日长约") { s.start(24) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Action("藏剑架") { s.details(Page.COLLECTION) }
                         Action("遗物传承 · ${s.account.selectedRelics.sum()}/5") { s.details(Page.INHERIT) }
+                        Action("工会 · ${s.account.guild.stamps} 枚印章") { s.details(Page.GUILD) }
                         Action("成就册") { s.details(Page.ACHIEVEMENTS) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -160,6 +184,10 @@ private fun ForgePanel(s: ForgeSession, shelf: SwordShelf) {
             ShopPanel(s)
         } else if (s.page == Page.COLLECTION) {
             CollectionPanel(s, shelf)
+        } else if (s.page == Page.SHOWCASE) {
+            ShowcasePanel(s, shelf)
+        } else if (s.page == Page.GUILD) {
+            GuildPanel(s)
         } else if (s.page == Page.INHERIT) {
             InheritancePanel(s)
         } else if (s.page == Page.ACHIEVEMENTS) {
@@ -179,8 +207,13 @@ private fun ForgePanel(s: ForgeSession, shelf: SwordShelf) {
                         CopyLine(s.workshop.roomStatus)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Action(if (s.eyeEnabled) "关闭眼动" else if (s.wantsEye) "请求眼动权限" else "启用眼动", !s.eyeEnabled, s::toggleEye)
-                            Action(if (s.sound) "声音 · 开" else "声音 · 关", onClick = s::toggleSound)
                             Action(if (s.assistedSwing) "辅助落锤 · 开" else "辅助落锤 · 关", onClick = s::toggleAssistedSwing)
+                            Action(if (s.haptics) "手柄振动 · 开" else "手柄振动 · 关", onClick = s::toggleHaptics)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Action(if (s.sound) "音效 · 开" else "音效 · 关", onClick = s::toggleSound)
+                            Action(if (s.music) "配乐 · 开" else "配乐 · 关", onClick = s::toggleMusic)
+                            Action(if (s.reducedEffects) "特效 · 柔和" else "特效 · 炫彩", onClick = s::toggleEffects)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Action(if (s.immersive) "切回 MR 透视" else "进入沉浸工坊", onClick = s::toggleImmersive)
@@ -197,24 +230,35 @@ private fun ForgePanel(s: ForgeSession, shelf: SwordShelf) {
                             CopyLine("精准　锤面直接敲中光环，或看稳光环后敲中剑身，都能获得精准加成。")
                             CopyLine("换手　用另一只手握住握键或持续捏合约半秒，锤柄会交到那只手。")
                             CopyLine("坐姿远距　可在设备页打开「辅助落锤」，再指向铁砧扣扳机或捏合，让辅助锤落下。")
-                            CopyLine("营业　每把剑有四个去向。进贡计入当日目标；整把卖出按当前剑值得金币；换遗物能为契约添一项能力；收藏会把当前名字、剑饰和剑值永久留在剑架。")
-                            CopyLine("金币　整剑卖出可得相当于全部剑值的金币。当日敲贡钟时，超出贡额的部分按 70% 兑换金币，零头舍去。点首页或账板的锤子商店，选择材质和锤型，再点「购买并装备」。")
+                            CopyLine("火候　取矿前可调文火、平锻或烈火。七夜巡炉每天更换炉况，长约从第四天起加入轮换。每天第一把剑上砧前可以接加急单。")
+                            CopyLine("连击　连续精准每两锤提高大成功机会，每三锤额外蓄能。平时耗费四格可淬印一次，潮汐挡一次损伤或损毁，赤日提高剑值但增添损伤风险。")
+                            CopyLine("遗物共鸣　同时拥有一对遗物，会自动激活额外效果。选遗物时会提示本次可激活的组合，在遗物册里能查到全部搭配。")
+                            CopyLine("营业　进贡计入每日目标，整把出售换金币，换遗物为本局增加能力，收藏会留下剑名、外观和锻造记录。可在藏剑架放大鉴赏，置顶六把。")
+                            CopyLine("金币　卖剑可得全部剑值，灯市另有加价。敲钟时超额部分按 70% 兑换金币，极光日按 85% 结算。点锤子商店可购买装备。")
+                            CopyLine("工会　按日完贡、交付加急单各得一枚印章，击败守印巨龙再得三枚。研习的技艺从下一份新契约生效，三个存档共享。")
                             CopyLine("传承　主菜单或暂停页可挑选最多五层已获得的遗物，下份契约开炉时带入。")
-                            CopyLine("狂热　满十格后下一锤开启保护。保护期间剑不会损伤或碎裂。每日委托可以和进贡一起完成。", accent = true)
+                            CopyLine("入神　满十格后下一锤开启保护。保护期间剑不会损伤或碎裂。每日委托可以和进贡一起完成。", accent = true)
                             CopyLine("高价剑　升值跨过当日贡额的 8 倍后，超出部分按四分之一计；跨过 64 倍后按十六分之一计。已经积累的剑值保留。")
-                            CopyLine("长约后期　第 7 日起目标逐日提高。狂热中，超过当天贡额三分之一的升幅逐日收紧，第 24 日按 64% 计。当日实际升值可查锻造面板。")
+                            CopyLine("长约后期　第七日起目标逐日提高。入神中高价剑的涨幅会逐日收紧，反复入神的收益也会逐渐递减。锻造面板会显示下一锤的预期剑值。")
                             CopyLine("布置　抓住家具的发光把手，移动、转腕、松开。双手同时长捏或双手柄同时握紧 1.5 秒，可把布置面板叫到面前。")
                         }
                         Action("返回", onClick = s::back)
                     }
                     Page.BOOK -> {
-                        CopyLine("遗物册", true)
+                        val run = s.game
+                        val active = RelicBond.entries.filter { run != null && it.active(run) }
+                        CopyLine("遗物册    ·    共鸣 ${active.size} / ${RelicBond.entries.size}", true)
                         val relics = Relic.entries.filter { (s.game?.count(it) ?: 0) > 0 }
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             if (relics.isEmpty()) CopyLine("开炉时可挑选第一件遗物。")
+                            active.forEach { CopyLine("已共鸣 · ${it.title}    ${it.effect}", accent = true) }
                             relics.forEach { CopyLine("${it.title} ×${s.game?.count(it)}　${it.text}") }
                             s.game?.tickets?.takeIf { it.sum() > 0 }?.let { CopyLine("幽商签　维持 +${it[0]}　成功 +${it[1]}　大成功 +${it[2]}", accent = true) }
+                            if (active.size < RelicBond.entries.size) CopyLine("尚未共鸣", accent = true)
+                            RelicBond.entries.filterNot { it in active }.forEach {
+                                CopyLine("${it.title}   ·   ${it.a.title}和${it.b.title}　${it.effect}")
+                            }
                         }
                         Action("返回", onClick = s::back)
                     }
@@ -231,6 +275,7 @@ private fun ForgePanel(s: ForgeSession, shelf: SwordShelf) {
                         CopyLine(s.workshop.roomStatus)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Action("继续", true, s::resume); Action("遗物册") { s.details(Page.BOOK) }
+                            Action("工会研习") { s.details(Page.GUILD) }
                             Action("设备与定位") { s.details(Page.DEVICES) }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

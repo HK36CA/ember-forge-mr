@@ -18,137 +18,149 @@ internal object ForgeStationLandmarks {
     val finishes = mapOf(IRON to ForgeFinish.BLUED, COPPER to ForgeFinish.COPPER, GOLD to ForgeFinish.BRASS,
         CABINET_BACK to ForgeFinish.ENAMEL, TIMBER to ForgeFinish.OAK, LID to ForgeFinish.IRON)
 
-    /** Raised solids from a counterclockwise convex front outline. */
-    private fun FurnitureGeometry.relief(
-        x: Float, y: Float, front: Float, depth: Float, color: Int,
-        vararg outline: Pair<Float, Float>
-    ) {
-        val surface = surfaces.getOrPut(color) { FurnitureSurface() }
-        val near = outline.map { (dx, dy) -> Point(x + dx, y + dy, front) }
-        val far = near.map { it.copy(z = front - depth) }
-        surface.face(near)
-        surface.face(far.asReversed())
-        near.indices.forEach { i ->
-            val next = (i + 1) % near.size
-            surface.face(listOf(near[i], far[i], far[next], near[next]))
-        }
-    }
+    private const val EYE_X = -.122f
+    private const val EYE_Y = .201f
 
+    /** A bronze seal carried on a pair of forked standards behind the scale. */
     fun tributeWindow() = FurnitureGeometry().apply {
-        // Offset from the existing scale dial so the eye and needle remain visible side by side.
-        val x = -.129f
-        val y = .213f
-        relief(x, y, -.173f, .011f, IRON,
-            -.103f to -.078f, .103f to -.078f, .103f to .038f,
-            .085f to .058f, .045f to .071f, -.045f to .071f, -.085f to .058f, -.103f to .038f)
-        relief(x, y, -.170f, .003f, RECESS,
-            -.093f to -.064f, .093f to -.064f, .093f to .031f,
-            .077f to .046f, .040f to .058f, -.040f to .058f, -.077f to .046f, -.093f to .031f)
-        // Recessed cast housing with a raised folded brow and two bolted diagonal feet.
-        for (side in listOf(-1, 1)) {
-            val post = x + side * .099f
-            block(post, .121f, -.163f, .013f, .239f, .028f, IRON)
-            block(post,.007f,-.151f,.027f,.014f,.058f,IRON)
-            pin(Point(post,.013f,-.131f),Point(post,.069f,-.158f),.0047f,COPPER)
-            turn(post,.014f,-.131f,8,Turn(0f,.0055f,COPPER),Turn(.0018f,.0055f,GOLD))
-            pin(Point(post,.233f,-.161f),Point(x+side*.081f,.263f,-.161f),.0038f,COPPER)
-            pin(Point(x+side*.081f,.263f,-.161f),Point(x+side*.041f,.277f,-.161f),.0038f,COPPER)
+        val x=EYE_X
+        val y=EYE_Y
+        val z=-.166f
+        for(s in listOf(-1,1)) {
+            val post=x+s*.089f
+            cutPanel(post,z,.012f,.041f,.044f,.015f,IRON,.012f,true)
+            turn(post,0f,z,8,Turn(.010f,.015f,COPPER),Turn(.025f,.014f,GOLD),Turn(.030f,.011f,IRON),
+                Turn(.117f,.008f,COPPER),Turn(.129f,.013f,COPPER),Turn(.135f,.012f,IRON),
+                Turn(.221f,.008f,COPPER),Turn(.231f,.011f,GOLD),Turn(.249f,.003f,GOLD))
+            pin(Point(post,.063f,z),Point(x+s*.040f,.138f,z),.006f,COPPER)
+            val f=x+s*.065f
+            relief(listOf(f to y-.016f,post to y-.039f,post+s*.014f to y+.048f,f to y+.030f),
+                -.155f,.028f,IRON)
+            relief(listOf(f to y,post+s*.012f to y+.039f,post-s*.004f to y-.004f),
+                -.153f,.004f,COPPER)
         }
-        rail(x,.278f,-.161f,.085f,.0038f,COPPER,8)
-        rail(x, .151f, -.152f, .203f, .0045f, COPPER, 8)
-        for (offset in listOf(-.072f, -.036f, .027f, .065f)) {
-            val h = if (kotlin.math.abs(offset) > .06f) .108f else .119f
-            pin(Point(x+offset,.151f,-.151f),Point(x+offset,.151f+h,-.151f),.0034f,IRON,8)
-            turn(x+offset,0f,-.151f,8,Turn(.151f,.005f,COPPER),Turn(.155f,.005f,COPPER),Turn(.158f,.0038f,IRON))
+        turn(x,y,-.184f,24,Turn(0f,.074f,IRON),Turn(.020f,.080f,COPPER),Turn(.026f,.074f,GOLD),
+            Turn(.027f,.068f,IRON),Turn(.022f,.062f,RECESS),facesFront=true)
+        arcade(x,y,-.155f,.080f,.081f,.0045f,.015f,GOLD,24,end=2*PI)
+        arcade(x,y,-.151f,.062f,.038f,.006f,.013f,COPPER,24,end=2*PI)
+        for(s in listOf(-1,1)) {
+            // Heavy eyelids and bronze teeth framing an unobstructed central pupil.
+            relief(listOf(x+s*.006f to y+.043f,x+s*.060f to y+.014f,
+                x+s*.041f to y+.050f,x+s*.022f to y+.056f),-.150f,.013f,LID)
+            pin(Point(x+s*.046f,y-.058f,-.155f),Point(x+s*.046f,y+.055f,-.155f),.003f,IRON)
+            for(i in 0..2) {
+                val a=PI*(.621+i*.080)
+                val dx=s*.070f*cos(a).toFloat()
+                val dy=.068f*sin(a).toFloat()
+                turn(x+dx,y-dy,-.160f,7,Turn(0f,.0042f,IRON),Turn(.008f,.003f,GOLD),facesFront=true)
+            }
         }
-        relief(x,y+.004f,-.1645f,.003f,LID,
-            -.070f to .001f, -.035f to .018f, .002f to .024f, .039f to .018f, .062f to .004f,
-            .025f to .012f, -.005f to .016f, -.034f to .010f)
-        relief(x, y+.004f, -.159f, .002f, RECESS,
-            -.0045f to 0f, 0f to -.013f, .0045f to 0f, 0f to .013f)
+        relief(listOf(x-.0065f to y,x to y-.021f,x+.0065f to y,x to y+.021f),-.145f,.007f,RECESS)
+        relief(listOf(x-.011f to y+.058f,x to y+.044f,x+.011f to y+.058f,x to y+.078f),
+            -.149f,.013f,GOLD)
     }
 
-    /** A separate emissive mesh lets the pupil and bars cast a dark silhouette across the eye. */
     fun tributeEye() = FurnitureGeometry().apply {
-        relief(-.129f, .217f, -.163f, .0025f, 0xBB4F31,
-            -.065f to -.002f, -.031f to -.014f, .004f to -.018f, .032f to -.011f,
-            .062f to .004f, .027f to .013f, -.004f to .017f, -.034f to .011f)
-        relief(-.129f,.217f,-.1615f,.0012f,0xF39140,
-            -.024f to -.004f, -.012f to -.014f, .004f to -.016f, .021f to -.005f,
-            .022f to .005f, .008f to .013f, -.008f to .015f, -.024f to .008f)
-        relief(-.137f,.224f,-.158f,.0012f,0xFFDCA0,
-            -.0026f to 0f, 0f to -.0022f, .0034f to .0008f, 0f to .0031f)
+        val x=EYE_X
+        val y=EYE_Y
+        val lens=List(16) { i ->
+            val a=2*PI*i/16
+            x+.055f*cos(a).toFloat() to y+.029f*sin(a).toFloat()
+        }
+        relief(lens,-.157f,.006f,0xC75020)
+        turn(x,y,-.160f,16,Turn(0f,.025f,0xE56C23),Turn(.008f,.024f,0xFF9925),
+            Turn(.011f,.016f,0xFFBA44),facesFront=true)
+        relief(listOf(x-.016f to y+.010f,x-.013f to y+.006f,x-.009f to y+.010f,x-.013f to y+.014f),
+            -.145f,.006f,0xFFE6A3)
     }
 
+    private fun FurnitureGeometry.hourglass(x:Float,z:Float) {
+        for(y in listOf(.175f,.252f))
+            turn(x,y,z,12,Turn(0f,.023f,COPPER),Turn(.004f,.030f,GOLD),
+                Turn(.008f,.029f,GOLD),Turn(.010f,.024f,COPPER))
+        for(i in 0..2) {
+            val angle=(i*2f/3f+.5f)*PI
+            val u=x+cos(angle).toFloat()*.025f
+            val v=z-sin(angle).toFloat()*.025f
+            pin(Point(u,.181f,v),Point(u,.257f,v),.0024f,COPPER)
+        }
+        turn(x,0f,z,12,Turn(.184f,.016f,GLASS),Turn(.191f,.019f,GLASS),Turn(.200f,.018f,GLASS),
+            Turn(.215f,.004f,GOLD),Turn(.221f,.004f,GLASS),Turn(.238f,.018f,GLASS),
+            Turn(.246f,.019f,GLASS),Turn(.253f,.016f,GLASS))
+        arcade(x,z,.198f,.0198f,.0198f,.003f,.003f,GOLD,12,end=2*PI,horizontal=true)
+    }
+
+    private fun FurnitureGeometry.scarab(z:Float) {
+        val y=.232f
+        pin(Point(0f,.189f,z),Point(0f,.233f,z-.007f),.003f,COPPER)
+        for(s in listOf(-1,1)) {
+            fun wing(color:Int,front:Float,vararg points:Pair<Float,Float>) {
+                relief(points.map { (u,v) -> s*u to y+v },front,.006f,color)
+            }
+            wing(GOLD,z,.004f to .009f,.046f to .047f,.054f to .018f,.036f to -.005f,.009f to -.013f)
+            wing(JADE,z+.002f,.010f to .011f,.044f to .041f,.048f to .017f,.034f to .000f,.011f to -.008f)
+            wing(COPPER,z,.006f to -.013f,.041f to -.005f,.036f to -.028f,.022f to -.036f)
+            wing(GLASS,z+.002f,.012f to -.015f,.035f to -.010f,.032f to -.025f,.022f to -.030f)
+            pin(Point(s*.008f,y+.006f,z+.003f),Point(s*.048f,y+.017f,z+.003f),.0016f,GOLD,5)
+            pin(Point(s*.003f,y+.007f,z+.004f),Point(s*.015f,y+.036f,z+.001f),.0016f,COPPER,5)
+            turn(s*.035f,y+.023f,z+.001f,8,Turn(0f,.007f,GOLD),Turn(.005f,.005f,CABINET_BACK),facesFront=true)
+        }
+        turn(0f,y,z+.0015f,8,Turn(-.029f,.002f,GOLD),Turn(-.007f,.011f,JADE),
+            Turn(.004f,.010f,GOLD),Turn(.012f,.008f,GOLD),Turn(.016f,.004f,GLASS))
+    }
+
+    private fun FurnitureGeometry.orrery(x:Float,z:Float) {
+        val y=.219f
+        pin(Point(x,.175f,z),Point(x,.184f,z),.005f,COPPER)
+        arcade(x,y,z+.004f,.041f,.041f,.004f,.008f,GOLD,20,end=2*PI)
+        arcade(x,y,z+.006f,.023f,.037f,.004f,.005f,COPPER,16,end=2*PI)
+        arcade(x,z,y+.004f,.041f,.019f,.004f,.005f,GOLD,16,end=2*PI,horizontal=true)
+        pin(Point(x-.025f,y-.030f,z),Point(x+.025f,y+.030f,z),.002f,IRON)
+        turn(x,y,z,10,Turn(-.016f,.003f,JADE),Turn(-.007f,.013f,GOLD),
+            Turn(-.003f,.015f,JADE),Turn(.006f,.015f,JADE),Turn(.017f,.002f,GLASS))
+    }
+
+    /** Three arched vitrines on a stepped shelf. All objects are modelled in depth. */
     fun relicCabinet() = FurnitureGeometry().apply {
-        val face = -.191f
-        block(0f, .234f, -.207f, .442f, .157f, .016f, TIMBER, .005f)
-        for (x in listOf(-.14f,0f,.14f)) {
-            block(x,.235f,-.197f,.126f,.127f,.007f,CABINET_BACK,.005f)
-            // A ledge supports the exhibits and a small round foot holds them above its front lip.
-            block(x,.179f,-.183f,.114f,.009f,.034f,TIMBER,.003f)
-            turn(x,.184f,-.181f,20,Turn(0f,.018f,COPPER),Turn(.003f,.018f,GOLD),Turn(.0055f,.013f,COPPER))
+        for(s in listOf(-1,1)) {
+            val x=s*.211f
+            cutPanel(x,-.189f,.013f,.044f,.067f,.014f,IRON,.010f,true)
+            turn(x,0f,-.192f,8,Turn(.010f,.018f,IRON),Turn(.027f,.016f,COPPER),
+                Turn(.034f,.013f,TIMBER),Turn(.121f,.009f,COPPER),Turn(.153f,.014f,IRON),
+                Turn(.251f,.011f,COPPER),Turn(.273f,.014f,COPPER),Turn(.293f,.004f,GOLD))
+            pin(Point(x,.079f,-.191f),Point(s*.168f,.150f,-.191f),.006f,COPPER)
         }
-        for (side in listOf(-1, 1)) {
-            val leg=side*.211f
-            block(leg,.151f,-.190f,.017f,.302f,.043f,TIMBER)
-            block(leg,.009f,-.185f,.040f,.018f,.065f,IRON)
-            pin(Point(leg,.014f,-.160f),Point(leg,.093f,-.185f),.0062f,COPPER)
-            block(leg,.187f,-.187f,.022f,.012f,.049f,COPPER)
+        cutPanel(0f,.158f,-.157f,.441f,.031f,.066f,TIMBER,.011f)
+        rail(0f,.164f,-.156f,.418f,.003f,GOLD,8)
+        for(i in -1..1) {
+            val x=i*.14f
+            val apex=if(i==0) .319f else .299f
+            val spring=apex-.067f
+            val drop=if(i==0) .015f else 0f
+            val arch=List(11) { j ->
+                val a=PI*j/10
+                x+.068f*cos(a).toFloat() to spring+.066f*sin(a).toFloat()
+            }
+            relief(arch+listOf(x-.068f to .166f,x+.068f to .166f),-.209f,.017f,CABINET_BACK)
+            arcade(x,spring,-.164f,.071f,.067f,.013f,.061f,TIMBER,14)
+            arcade(x,spring,-.160f,.068f,.064f,.005f,.010f,GOLD,14)
+            turn(x,0f,-.181f,12,Turn(.172f,.029f,COPPER),Turn(.175f+drop,.026f,GOLD),
+                Turn(.176f+drop,.021f,COPPER))
         }
-        block(0f,.305f,-.193f,.452f,.016f,.057f,TIMBER,.003f)
-        block(0f,.315f,-.194f,.437f,.006f,.046f,COPPER,.002f)
-        rail(0f,.297f,-.167f,.444f,.0025f,GOLD,8)
-        block(0f, .171f, -.190f, .439f, .012f, .060f, IRON)
-        for (x in listOf(-.070f, .070f)) block(x, .236f, -.184f, .007f, .130f, .029f, COPPER)
-
-        // Three distinctive silhouettes on one recessed shelf: hourglass, moth and faceted ring.
-        val hourglass = -.139f
-        for(y in listOf(.190f,.266f)) turn(hourglass,y,-.181f,16,
-            Turn(0f,.027f,COPPER),Turn(.0035f,.030f,GOLD),Turn(.007f,.026f,GOLD))
-        for (side in listOf(-1, 1)) pin(Point(hourglass+side*.025f,.197f,-.177f),
-            Point(hourglass+side*.025f,.266f,-.177f),.0021f,COPPER)
-        turn(hourglass,0f,-.181f,12,Turn(.198f,.014f,GLASS),Turn(.203f,.018f,GLASS),Turn(.212f,.017f,GLASS),
-            Turn(.229f,.0035f,GOLD),Turn(.233f,.0035f,GLASS),Turn(.251f,.017f,GLASS),
-            Turn(.259f,.018f,GLASS),Turn(.265f,.014f,GLASS))
-
-        relief(0f, .229f, -.178f, .007f, JADE,
-            -.044f to -.001f, -.008f to -.015f, -.003f to .005f, -.043f to .041f, -.050f to .024f)
-        relief(0f, .229f, -.178f, .007f, JADE,
-            .003f to .005f, .008f to -.015f, .044f to -.001f, .050f to .024f, .043f to .041f)
-        relief(0f, .225f, -.175f, .010f, GOLD,
-            -.006f to .008f, 0f to -.030f, .006f to .008f, 0f to .020f)
-        for(s in listOf(-1,1)){
-            pin(Point(s*.007f,.231f,-.175f),Point(s*.042f,.258f,-.177f),.0014f,GOLD,6)
-            pin(Point(s*.007f,.229f,-.175f),Point(s*.030f,.224f,-.177f),.0011f,COPPER,6)
-            pin(Point(s*.002f,.241f,-.174f),Point(s*.011f,.255f,-.176f),.0012f,COPPER,6)
+        for(s in listOf(-1,1)) {
+            val x=s*.07f
+            val base=.253f
+            cutPanel(x,.206f,-.164f,.017f,.105f,.057f,TIMBER,.005f)
+            pin(Point(x,.170f,-.163f),Point(x,base,-.163f),.0046f,COPPER)
+            turn(x,base,-.170f,8,Turn(0f,.011f,COPPER),Turn(.014f,.007f,GOLD),facesFront=true)
         }
-        pin(Point(0f,.186f,-.181f),Point(0f,.213f,-.184f),.0035f,COPPER)
-
-        val ring = surfaces.getOrPut(GOLD) { FurnitureSurface() }
-        val n = 14
-        fun point(i: Int, radius: Float, z: Float): Point {
-            val angle = 2 * PI * i / n
-            return Point(.140f + radius * cos(angle).toFloat(), .229f + radius * sin(angle).toFloat(), z)
-        }
-        repeat(n) { i ->
-            val j = (i + 1) % n
-            val outer = point(i, .036f, -.177f)
-            val nextOuter = point(j, .036f, -.177f)
-            val inner = point(i, .024f, -.177f)
-            val nextInner = point(j, .024f, -.177f)
-            ring.face(listOf(outer, nextOuter, nextInner, inner))
-            ring.face(listOf(outer, outer.copy(z=face), nextOuter.copy(z=face), nextOuter))
-            ring.face(listOf(inner, nextInner, nextInner.copy(z=face), inner.copy(z=face)))
-        }
-        turn(.140f,.262f,-.180f,8,Turn(0f,.014f,COPPER),Turn(.003f,.014f,GOLD),Turn(.004f,.0117f,GOLD),
-            Turn(.009f,.008f,JADE),Turn(.011f,.005f,GLASS),facesFront=true)
-        pin(Point(.14f,.185f,-.182f),Point(.14f,.195f,-.182f),.004f,COPPER)
-
-        // A single horizontal intake, below the left bay and offset from the round working crucible.
-        block(-.150f, .135f, -.188f, .150f, .054f, .037f, IRON, .004f)
-        block(-.150f, .135f, -.167f, .119f, .018f, .007f, RECESS)
-        for (y in listOf(.122f, .148f)) block(-.150f, y, -.165f, .131f, .007f, .016f, COPPER)
-        for(s in listOf(-1,1)) block(-.15f+s*.066f,.135f,-.167f,.006f,.031f,.012f,IRON)
+        hourglass(-.14f,-.181f)
+        scarab(-.179f)
+        orrery(.14f,-.181f)
+        // Recessed intake and a short brass chute below the left display.
+        cutPanel(-.140f,.117f,-.168f,.151f,.074f,.043f,IRON,.015f)
+        cutPanel(-.140f,.114f,-.165f,.119f,.019f,.005f,RECESS,.005f)
+        for(y in listOf(.101f,.127f)) rail(-.140f,y,-.165f,.132f,.0045f,COPPER,8)
+        cheek(-.14f,.121f,listOf(.087f to -.162f,.097f to -.165f,.090f to -.132f,.083f to -.132f),GOLD)
     }
 }
