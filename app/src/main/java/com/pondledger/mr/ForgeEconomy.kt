@@ -39,14 +39,38 @@ private val palettes = listOf(
     listOf(0xFF631C, 0x91351D, 0xFFE51C, 0x30ECFF)
 )
 private val familyNames = listOf("曜金","赤焰","碧潮","霆蓝","绯霞","翡翠","紫电","熔橙")
-private fun appearance(palette: Int, shape: Int, motif: Int): ForgeAppearance {
+internal fun appearance(palette: Int, shape: Int, motif: Int): ForgeAppearance {
     val tone = palettes[palette]
     return ForgeAppearance(tone[0], tone[1], tone[2], tone[3], shape, motif)
 }
-data class BladeLook(val seed: Long) {
+data class BladeLook @JvmOverloads constructor(val seed: Long, val glaze: Int = -1, val form: Int = -1, val print:Int = -1, val inset:Int = 0) {
+    companion object {
+        const val FORM_COUNT = 44
+        const val PATTERN_COUNT = FORM_COUNT*4
+        val names = listOf("脊刃长剑","叶脉阔剑","弯月佩刀","焰纹仪剑","霜月双钺","潮汐三叉","日轮星杖","天隼长戟",
+            "蝶梦灵刃","鲸歌琴弓","流萤灯杖","云鸢飞剑",
+            "珊瑚花杖","霞贝折扇","海月灵镜","虹鳍游琴",
+            "春燕花剑","夏荷伞杖","秋枫灵扇","冬雪轮刃",
+            "昼夜星仪","北辰星剑","金乌日翼","弦月灵刃",
+            "朱羽凤翎","玄甲潮印","青麟如意","星豹双环",
+            "绯狐茶印","星枭秘卷","翠竹玉节","花鹤霓裳","潮龙戏珠","金鹿枫冠","月猫梦铃","日狮王冠",
+            "雷脊长刀","掣电钩镰","霹雳金轮","风雷双叉",
+            "剪云燕刀","花铃禅杖","织风云梭","桃夭花矛")
+
+        // A 2.1 save has no explicit form. Never reinterpret one of its seeds with a larger modulus.
+        fun roll(seed:Long):BladeLook {
+            val scrambled = (seed xor (seed ushr 29)) * -7046029254386353131L
+            return BladeLook(seed,form=((scrambled ushr 19) % FORM_COUNT).toInt())
+        }
+    }
     private val mixed = (seed xor (seed ushr 29)) * -7046029254386353131L
     private fun part(shift: Int, limit: Int) = ((mixed ushr shift) % limit.toLong()).toInt()
+    private val motifId=print.takeIf{it in 0..3} ?: part(35,4)
     val appearance: ForgeAppearance = run {
+        val shape = form.takeIf { it in names.indices } ?: part(19,4)
+        StarGlaze.entries.getOrNull(glaze)?.let {
+            return@run ForgeAppearance(it.body,it.grip,it.trim,it.glow,shape,motifId)
+        }
         val rng = java.util.Random(mixed)
         val palette = palettes[part(5, palettes.size)]
         // Perturb hue rather than averaging complementary RGB values into grey.
@@ -67,18 +91,17 @@ data class BladeLook(val seed: Long) {
             }
             return (channel(5) shl 16) or (channel(3) shl 8) or channel(1)
         }
-        ForgeAppearance(dye(0), dye(1), dye(2), dye(3), part(19,4), part(35,4))
+        ForgeAppearance(dye(0), dye(1), dye(2), dye(3), shape, motifId)
     }
-    val formName get() = listOf("脊刃长剑","叶脉阔剑","弯月佩刀","焰纹仪剑")[appearance.shape]
-    val styleName get() = familyNames[part(5, palettes.size)] +
-        listOf("·流线","·星刻","·鳞纹","·羽纹")[part(35, 4)]
+    val formName get() = names[appearance.shape]
+    val styleName get() = (StarGlaze.entries.getOrNull(glaze)?.title ?: familyNames[part(5, palettes.size)]) +
+        listOf("·流线","·星刻","·鳞纹","·羽纹")[motifId]
 }
 
 data class ForgeSkin(val slot: SkinSlot, val variant: Int, val title: String, val detail: String, val price: BigInteger) {
     val id get() = "${slot.name.lowercase(Locale.ROOT)}-$variant"
     val appearance get() = if (slot == SkinSlot.HAMMER)
-        if (variant/3 == 0) ForgeAppearance(0x738399,0x843B29,0xF7A627,0xFF5A24,variant%3,0)
-        else appearance(listOf(0, 5, 3)[variant / 3], variant % 3, variant / 3)
+        HammerCraft.colors(variant)
         else when (variant) {
             1 -> ForgeAppearance(0x228577,0x644634,0xE4B45F,0x86D7AE,1,1)
             2 -> ForgeAppearance(0x354F94,0x364553,0xBFCCD7,0x80ADF5,2,2)
@@ -86,13 +109,9 @@ data class ForgeSkin(val slot: SkinSlot, val variant: Int, val title: String, va
         }
     companion object {
         val catalog: List<ForgeSkin> = buildList {
-            val profiles = listOf("横头锻锤", "球头锤", "双面方锤")
-            val effects = listOf("均衡锻打", "精准升值额外 +12%", "大成功和损伤各加 3 签")
-            val coats = listOf("原钢铜", "翠鳞珐琅", "青金嵌银")
-            val coatEffects = listOf("", "，升值额外 +6%", "，损伤减 2 签")
-            val prices = listOf(0L, 180L, 400L, 900L, 2800L, 9500L, 32000L, 160000L, 950000L)
-            for (i in prices.indices) add(ForgeSkin(SkinSlot.HAMMER, i, "${coats[i/3]}·${profiles[i%3]}",
-                effects[i%3] + coatEffects[i/3], prices[i].toBigInteger()))
+            HammerCraft.all.forEachIndexed { i,craft ->
+                add(ForgeSkin(SkinSlot.HAMMER,i,craft.title,craft.effect,craft.cost.toBigInteger()))
+            }
             for (slot in SkinSlot.entries.drop(1)) {
                 add(ForgeSkin(slot, 0, "炉匠原装·${slot.title}", "橡木、拉丝黄铜与铁灰五金，六件工位通用的免费外观", BigInteger.ZERO))
                 val jade = when(slot) {
@@ -118,27 +137,52 @@ data class ForgeSkin(val slot: SkinSlot, val variant: Int, val title: String, va
 }
 data class CollectedSword(
     val id: String, val name: String, val grade: Int, val value: BigInteger, val ore: Int, val look: BladeLook,
-    val forgedDay: Int = 0, val makerMarks: Int = 0, val temper: Temper = Temper.NONE, val favorite: Boolean = false
-)
+    val forgedDay: Int = 0, val makerMarks: Int = 0, val temper: Temper = Temper.NONE, val favorite: Boolean = false,
+    val sample:VeinSample=VeinSample()
+){
+    val origin get()=sample.type?.let{"${it.title} ${sample.level}阶"} ?: Ore.entries.getOrNull(ore)?.title.orEmpty()
+}
 
 enum class CraftStudy(val title: String, val effect: String) {
     HEARTH("余火风箱", "每层让新坯自带一格蓄能"),
     SCALES("星纹秤", "每层让进贡时的剑值多计 6%"),
-    CLOCK("摆轮钟", "每层将入神延长 0.3 秒")
+    CLOCK("摆轮钟", "每层将入神延长 0.3 秒"),
+    BELLOWS("手动鼓风","解锁鼓风，每天主动蓄能一次，每阶加 1 格"),
+    REPAIR("回炉整形","每天主动回炉一次，每阶去 1 处损伤，恢复现值的 6%"),
+    MOON("月虹秘法","解锁月虹淬印。每阶再加 3 张成功签"),
+    LINE("准心校正","精准落锤时每阶增加 2 张成功签"),
+    STREAK("四步律","每次四连精准，每阶积存 1 枚火种"),
+    POLISH("精饰术","第六锤未损毁时，每阶让成剑升值 5%"),
+    MARKET("商队合约","出售时每阶多得 4% 金币"),
+    POST("加封文书","每阶让委托酬金再增加 8%"),
+    REDIRECT("转派信鸽","每日可改派委托，每阶增加 1 次机会"),
+    IRON("致密铁胎","使用磁铁矿时每阶减少 1 张损伤签"),
+    SILVER("提纯星银","星银上砧时每阶增加 10% 起始剑值"),
+    CRYSTAL("驯晶术","使用龙晶时每阶少 1 张损毁签、多 2 张大成功签");
+
+    val branch get()=ordinal/3
+    val parent get()=if(branch==0 || ordinal%3==0)null else entries[ordinal-1]
+    val required get()=if(ordinal%3==2)2 else 1
+    val extraCost get()=if(branch==0)0 else listOf(75,160,320)[ordinal%3]
 }
 
 data class Guild(val stamps: Int = 0, val earned: Int = 0, val ranks: List<Int> = List(CraftStudy.entries.size) { 0 }) {
-    fun level(study: CraftStudy) = ranks[study.ordinal]
+    fun level(study: CraftStudy) = ranks.getOrElse(study.ordinal){0}
+    fun open(topic:CraftStudy)=topic.parent?.let { level(it)>=topic.required } ?: true
+    fun coinsFor(topic:CraftStudy)=topic.extraCost * listOf(1,4,12).getOrElse(level(topic)){0}
     fun price(study: CraftStudy) = listOf(1, 3, 6).getOrNull(level(study))
     fun credit(amount: Int) = if (amount <= 0) this else copy(stamps = stamps + amount, earned = earned + amount)
     fun study(technique: CraftStudy): Guild {
         val cost = price(technique) ?: return this
-        if (cost > stamps) return this
+        if (cost > stamps || !open(technique)) return this
         val upgraded = ranks.toMutableList()
         upgraded[technique.ordinal]++
         return copy(stamps = stamps - cost, ranks = upgraded)
     }
     val title get() = when {
+        earned >= 200 -> "万炉宗师"
+        earned >= 120 -> "远行导师"
+        earned >= 65 -> "铸星匠"
         earned >= 30 -> "大工匠"
         earned >= 14 -> "铸印师"
         earned >= 6 -> "掌炉师"
@@ -158,8 +202,21 @@ data class ForgeAccount(
     val displaySwordId: String? = null,
     val sourceSlot: Int? = null,
     val achievements: Set<ForgeAchievement> = emptySet(),
-    val guild: Guild = Guild()
+    val guild: Guild = Guild(),
+    val archive: StarArchive = StarArchive(),
+    val expeditions: ExpeditionLog = ExpeditionLog(),
+    val prism: PrismBook = PrismBook(),
+    val spirits: SpiritBook = SpiritBook(),
+    val bench: HammerBench = HammerBench(),
+    val career:CareerBook=CareerBook(),val lanterns:LanternBook=LanternBook(),
+    val album:RelicAlbum=RelicAlbum(),val sky:SkyJournal=SkyJournal(),val kit:TravelKit=TravelKit()
 ) {
+    fun learn(topic:CraftStudy):ForgeAccount {
+        val price=guild.coinsFor(topic).toBigInteger()
+        if(coins<price) return this
+        val after=guild.study(topic)
+        return if (after===guild) this else copy(guild=after,coins=coins-price)
+    }
     val displaySword get() = collection.firstOrNull { it.id == displaySwordId }
     val exhibition get() = collection.sortedByDescending { it.favorite }
     fun pinSword(id: String): ForgeAccount {
@@ -200,7 +257,7 @@ data class ForgeAccount(
     }
     fun remember(game: ForgeGame) = if (record >= game.best) this else copy(record = game.best)
     fun inheritanceFrom(slot: Int?, source: ForgeGame?): ForgeAccount {
-        val missing = source == null || slot == null || slot !in 0..2
+        val missing = source == null || slot == null || slot !in ForgeSave.SLOT_RANGE
         val chosen = if (missing) null else slot
         val pool = List(Relic.entries.size) { if (missing) 0 else source!!.relics[it].coerceIn(0,5) }
         val picks = pool.mapIndexed { i,n -> if (chosen == sourceSlot) selectedRelics[i].coerceIn(0,n) else 0 }
@@ -217,18 +274,27 @@ data class ForgeAccount(
 internal data class ForgeLedger(val game: ForgeGame, val account: ForgeAccount) {
     fun sell(): ForgeLedger {
         if (game.phase != Phase.FORGE) return this
-        return ForgeLedger(game.spendSword("出售${game.swordName}，账户 +${compactPoints(game.sellValue)}。今日贡盘未增加。"),
+        return ForgeLedger(game.spendSword("出售${game.swordName}，账户 +${compactPoints(game.sellValue)}。"+if(game.airborne)"未装船。" else if(game.tournament)"未送评。" else "今日贡盘未增加。"),
             account.copy(coins = account.coins + game.sellValue, record = maxOf(account.record, game.value)))
     }
     fun collect(): ForgeLedger {
         if (game.phase != Phase.FORGE || game.bladeStage == BladeStage.BLANK) return this
         val sword = CollectedSword(java.util.UUID.randomUUID().toString(), game.swordName, game.grade, game.value, game.ore, game.look,
-            game.day, game.bladePrecisionHits, game.temper)
-        return ForgeLedger(game.spendSword("${sword.name}收入藏剑架，已按完整装饰陈列。"),account.copy(
+            game.day, game.bladePrecisionHits, game.temper,sample=game.sample)
+        val tour=account.archive.tour
+        val share=if(game.strikes>=6)game.value.percent(8*tour.level(GalleryStudy.BOX)) else BigInteger.ZERO
+        val fruit=if(game.bladePrecisionHits>=3)tour.level(GalleryStudy.FRUIT) else 0
+        val extra=(if(share.signum()>0)" 票房 +${compactPoints(share)} 金币。" else "")+(if(fruit>0)" 星果 +$fruit。" else "")
+        return ForgeLedger(game.spendSword("${sword.name}收入藏剑架，已按完整装饰陈列。$extra"),account.copy(
+            coins=account.coins+share,spirits=account.spirits.add(fruit),
             collection = listOf(sword) + account.collection, displaySwordId = sword.id, record = maxOf(account.record, game.value)))
     }
     fun bell(): ForgeLedger {
         if (game.phase != Phase.DUSK) return this
-        return ForgeLedger(game.ringBell(),account.copy(coins = account.coins + game.surplusPayout).earn(game.bellStamps))
+        if(game.tournament)return finishMatch()
+        if(game.airborne)return sail()
+        val next=game.ringBell()
+        val dawn=if(next.day!=game.day)next.copy(seat=account.archive.letters.seat(),shift=account.career.shift) else next
+        return ForgeLedger(dawn,account.copy(coins = account.coins + game.surplusPayout).earn(game.bellStamps).honor(game,dawn))
     }
 }

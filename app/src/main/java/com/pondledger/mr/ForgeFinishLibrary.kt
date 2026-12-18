@@ -54,7 +54,7 @@ internal class ForgeFinishLibrary : AutoCloseable {
 
     private fun applyMap(finish:ForgeFinish,material:PhysicallyBasedMaterial,map:TextureResource){
         material.setBaseColorTexture(map)
-        if(finish==ForgeFinish.BILLET_HEAT)material.setEmissiveTexture(map)
+        if(finish==ForgeFinish.MINERAL || finish==ForgeFinish.BILLET_HEAT || finish==ForgeFinish.NACRE || finish==ForgeFinish.CLOUD_INLAY || finish==ForgeFinish.MOON_SILK || finish.backdrop)material.setEmissiveTexture(map)
     }
 
     private fun applyMaterial(entity:Entity,material:PhysicallyBasedMaterial) {
@@ -99,6 +99,14 @@ internal class ForgeFinishLibrary : AutoCloseable {
             applyMap(finish,pbr,map)
             pbr.setMetallic(finish.metallic)
             pbr.setRoughness(finish.roughness)
+            if(finish.backdrop) {
+                // Keep the image legible when all three task lights are over the player.
+                pbr.setBaseColor(Color4(.09f,.09f,.09f,1f))
+                pbr.setEmissiveColor(Color4(.98f,.98f,.98f,1f))
+            }
+            if(finish==ForgeFinish.MINERAL)pbr.setEmissiveColor(Color4(.28f,.28f,.28f,1f))
+            if(finish==ForgeFinish.MOON_SILK)pbr.setEmissiveColor(Color4(.6f,.47f,.32f,1f))
+            if(finish==ForgeFinish.CLOUD_INLAY)pbr.setEmissiveColor(Color4(.44f,.51f,.69f,1f))
             if(finish==ForgeFinish.DRAGONCRYSTAL)pbr.setEmissiveColor(Color4(.018f,.06f,.022f,1f))
             if(finish==ForgeFinish.JADE)pbr.setEmissiveColor(Color4(.003f,.068f,.040f,1f))
             if(finish==ForgeFinish.LAPIS)pbr.setEmissiveColor(Color4(.005f,.019f,.085f,1f))

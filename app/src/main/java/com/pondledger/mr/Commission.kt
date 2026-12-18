@@ -31,9 +31,19 @@ data class Commission(
             Request("守炉徽记", Ore.IRON, 1, 1)
         )
 
-        fun forDay(day: Int, quota: BigInteger, express: Boolean = false, envoy: Boolean = false): Commission {
-            val index = (day.coerceAtLeast(1) - 1) % requests.size
-            val request = requests[index]
+        private val voyageRequests=listOf(
+            Request("雾港灯架", Ore.IRON,1,0), Request("盐商信符",Ore.SILVER,1,1),
+            Request("石桥通行印",Ore.CRYSTAL,2,2), Request("旅人佩饰",Ore.SILVER,3,1),
+            Request("井底星芒",Ore.CRYSTAL,3,2), Request("两地盟约",Ore.IRON,2,2),
+            Request("归客家书",Ore.IRON,4,2), Request("天穹仪仗",Ore.CRYSTAL,4,3),
+            Request("镜中月",Ore.SILVER,4,2), Request("试火铭牌",Ore.CRYSTAL,5,3),
+            Request("故乡之铃",Ore.SILVER,4,4), Request("龙庭贡礼",Ore.IRON,5,4)
+        )
+        fun forDay(day: Int, quota: BigInteger, express: Boolean = false, envoy: Boolean = false,
+                   changes:Int=0, expedition:Boolean=false): Commission {
+            val list=if(expedition) voyageRequests else requests
+            val index = (day.coerceAtLeast(1) - 1+changes) % list.size
+            val request = list[index]
             val grade = request.grade + if (request.grade > 0) (day / 7).coerceIn(0, 2) else 0
             val hits = request.hits + if (request.hits > 0 && day >= 13) 1 else 0
             val percent = 10 + (grade.coerceAtMost(4) * 2) + (hits.coerceAtMost(3) * 3)

@@ -48,12 +48,15 @@ data class ForgeSceneState(
     val heat:Float=.5f,
     val materialMode:Boolean=false,
     val heldMaterial:Int=-1,
+    val stoneRack:List<Int> = listOf(-1,-1,-1),
+    val starBeat:Boolean=false,
     val dragon:Boolean=false,
     val rune:Int=-1,
     val precisionOn:Boolean=false,
     val spotT:Float=.5f,
     val panelStrikeSerial:Int=0,
     val panelPrecise:Boolean=false,
+    val trialLane:Int=-1,
     val assistedSwing:Boolean=false,
     val forgedOre:Int=-1,
     val frenzyLeft:Int=0,
@@ -68,6 +71,7 @@ data class ForgeSceneState(
     val gazeDwellPercent:Int=100,
     val gazeRadiusScale:Float=1f,
     val inspected:BladeLook?=null,
+    val trilogy:List<BladeLook> = emptyList(),val caseStars:Int=0,
     val previewHammer:Int=-1,
     val cleanShot:Boolean=false,
     val reducedEffects:Boolean=false,
@@ -77,8 +81,56 @@ data class ForgeSceneState(
     val chain:Int=0,
     val ward:Boolean=false,
     val dragonAwake:Boolean=false,
-    val waitingForSeal:Boolean=false
+    val waitingForSeal:Boolean=false,
+    val trial:Boolean=false,
+    val beatAt:Long?=null,
+    val beatInterval:Int=0,
+    val vista:WorkshopVista=WorkshopVista.HALL,
+    val prismCode:Int= -1,
+    val prismHint:Int= -1,
+    val boardRevision:Int=0,
+    val catching:Boolean=false,
+    val spirit:Int= -1,
+    val growth:Int=0,
+    val perch:Boolean=false,
+    val allowRaySwing:Boolean=true,
+    val wishCount:Int= -1,
+    val moon:MoonCue?=null,
+    val ship:ShipDisplay?=null,
+    val artLight:Int=0,
+    val concert:Boolean=false,
+    val demonstrating:Boolean=false,
+    val survey:Int= -1,
+    val marineFocus:Int= -1,
+    val courtLights:Int=0,
+    val whaleLights:Int=0,
+    val whaleRounds:Int=0,
+    val whalePhoto:Boolean=false,
+    val marketLamps:Int=0,
+    val marketSales:Int=0,
+    val caravanPhoto:Boolean=false,
+    val readingGuide:Boolean=false,
+    val stormChain:Int=0,
+    val stormPhoto:Boolean=false,
+    val kitePhoto:Boolean=false,
+    val gateLights:Int=0,
+    val phoenixPhoto:Boolean=false,
+    val groveSeals:Int=0,
+    val deerCall:Int=0,
+    val grovePhoto:Boolean=false,
+    val groveCount:Int=0,
+    val groveEnding:Int= -1,
+    val sockets:Int= -1,
+    val rail:RailTrip?=null,
+    val garden:BloomGarden?=null,
+    val gardenFrom:Int= -1,
+    val circuit:CircuitRun?=null,
+    val dojoId:Int=0,
+    val twinHammers:Boolean=false,
+    val duetSide:Int= -1
 ){
+    val jeweling get()=sockets in 0..1023
+    val etching get()=prismCode in 0 until PrismCells.COUNT
     internal val bladeStage get()=BladeStage.fromStrikes(bladeStrikes)
     internal val contactShape get()=bladeLook?.let{GallerySword.surfaceId(bladeStage,it.appearance.shape)} ?: -1
 }
@@ -135,7 +187,7 @@ internal class StageBinding {
             panelPlaced=!hideBoard
         }
         preview?.takeIf{it.valid}?.let{p->
-            p.enabled=kind!=1
+            p.enabled=kind!=1 && !hideBoard
             if(kind!=1)position(p,frames.board)
         }
         heatLabel?.takeIf{it.valid}?.let{p->
@@ -175,6 +227,7 @@ internal class StageBinding {
 internal fun ForgeStage(
     state:ForgeSceneState,
     workshop:WorkshopWorkspace,
+    rig:TrackerRig,
     tablePage:Boolean,
     menuKey:Int,
     menuDistance:Float,
@@ -184,18 +237,28 @@ internal fun ForgeStage(
     onFocus:(Int)->Unit,
     onGrab:(Int)->Unit={},
     onPlace:()->Unit={},
+    onSocket:(Int)->Unit={},
+    onRail:(Int)->Unit={},
+    onCircuit:(Int)->Unit={},
+    onGarden:(Int)->Unit={},
+    onMoon:(Int,Int)->Unit={_,_->},
     onDrop:()->Unit={},
     onEyeReport:(EyeReport)->Unit={},
     onRoomRelocated:()->Unit={},
-    onStrike:(Boolean,Boolean)->Boolean,
+    onStrike:(Boolean,Boolean,Int,Long)->Boolean,
+    onDrill:(Int,DojoMark)->Boolean,
+    sparkGame:SparkDesk,
+    seaGuide:ReefDesk,
     onSpotLock:(Boolean)->Unit={},
     panelWidth:Int=820,
     panelHeight:Int=420,
     ledger:@Composable ()->Unit,
+    trialReadout:@Composable ()->Unit={},
     panel:@Composable ()->Unit
 ) {
     val binding=remember{StageBinding()}
     var renderNotice by remember { mutableStateOf("") }
+    var trackerWarning by remember { mutableStateOf("") }
     val scope=rememberCoroutineScope()
     val attachmentSize=panelSize(panelWidth.dp,panelHeight.dp)
     val heatSize=panelSize(FRENZY_SIGN_WIDTH.dp,FRENZY_SIGN_HEIGHT.dp)
@@ -204,6 +267,11 @@ internal fun ForgeStage(
     val focus by rememberUpdatedState(onFocus)
     val grab by rememberUpdatedState(onGrab)
     val place by rememberUpdatedState(onPlace)
+    val socket by rememberUpdatedState(onSocket)
+    val train by rememberUpdatedState(onRail)
+    val relay by rememberUpdatedState(onCircuit)
+    val plot by rememberUpdatedState(onGarden)
+    val light by rememberUpdatedState(onMoon)
     val drop by rememberUpdatedState(onDrop)
     val eyeReport by rememberUpdatedState(onEyeReport)
     val pauseForRoom by rememberUpdatedState(onRoomRelocated)
@@ -213,6 +281,9 @@ internal fun ForgeStage(
     val menuRequest by rememberUpdatedState(menuKey)
     val userDistance by rememberUpdatedState(menuDistance)
     val strike by rememberUpdatedState(onStrike)
+    val observeDrill by rememberUpdatedState(onDrill)
+    val sparks by rememberUpdatedState(sparkGame)
+    val survey by rememberUpdatedState(seaGuide)
     val spotLock by rememberUpdatedState(onSpotLock)
     val focused by LocalSpatialContainerStateManager.current.isFocused
     val haptic=LocalHandControllerHaptic.current
@@ -232,11 +303,13 @@ internal fun ForgeStage(
         }
     }
     DisposableEffect(binding,focused){
+        if(focused)rig.focused(true)
         val tracker=if(focused) ForgeTracking().also{it.start()} else null
         binding.client=tracker
         if(focused)binding.controlAimPending=true
         binding.picking.reset()
         onDispose{
+            if(focused)rig.focused(false)
             binding.models?.suspendFrenzy()
             binding.heatLabel?.takeIf { it.valid }?.enabled=false
             binding.hot=false
@@ -263,9 +336,11 @@ internal fun ForgeStage(
         var lastPalette=workshop.paletteTicket
         var lastBring=workshop.bringTicket
         var lastMix=0L
+        val lastHammerPulse=LongArray(2){Long.MIN_VALUE/2}
         var lastRevision=workshop.revision
         var requestedRoomPause=false
         var shownMenu=-1
+        var readingGuide=false
         while(isActive)withFrameNanos {
             val now=SystemClock.elapsedRealtime()
             val tracker=binding.client
@@ -330,15 +405,33 @@ internal fun ForgeStage(
                 pauseForRoom()
             }
             requestedRoomPause=roomJump
-            val hot=focused && kind==1 && !roomJump && !binding.recall.consuming && config.active && config.frenzyLeft>0
+            // The panel stays live while the guide owns input. Keep room tracking and audio
+            // spatialisation alive, but never carry a half-finished swing or drag across pages.
+            if(readingGuide!=config.readingGuide){
+                readingGuide=config.readingGuide
+                binding.recall.reset()
+                binding.picking.reset()
+                workshop.cancelHold(binding.drag.cancel())
+                sparks.freeze()
+                survey.clear()
+            }
+            val interactive=focused && !readingGuide
+            val fitting=config.dojoId==TrackerRig.TEST_ROUND
+            val usingTools=interactive && config.active && !roomJump && !workshop.editing &&
+                !binding.recall.consuming && !config.materialMode && !config.dragon &&
+                config.garden==null && config.circuit==null && config.rail==null
+            val warning=if(usingTools && !fitting)rig.warning(config.twinHammers) else ""
+            if(trackerWarning!=warning)trackerWarning=warning
+            val hot=interactive && kind==1 && !roomJump && !binding.recall.consuming && config.active &&
+                (config.frenzyLeft>0 || config.trial || config.dojoId!=0 || warning.isNotEmpty())
             if(binding.hot!=hot){binding.hot=hot;binding.dirty=true}
-            val hideBoard=kind==1 && config.cleanShot && focused && !roomJump
+            val hideBoard=kind!=2 && config.cleanShot && interactive && !roomJump
             if(binding.hideBoard!=hideBoard){binding.hideBoard=hideBoard;binding.dirty=true}
             if(binding.controlAimPending && kind!=1)binding.aimControls(tracker?.head(now),kind==2)
             binding.sync(workshop.layout,rawWidth*scale,rawHeight*scale)
             if(lastEye?.health!=reading.health || now>=eyeReportAt) {
                 eyeReportAt=now+50L
-                val panelHit=if(config.eyeInspect && kind==0 && binding.panelPlaced && eye!=null)
+                val panelHit=if(interactive && config.eyeInspect && kind==0 && binding.panelPlaced && eye!=null)
                     gazeOnPanel(eye,binding.controls,binding.controlsWidth(rawWidth*scale),binding.controlsHeight(rawHeight*scale)) else null
                 val report=EyeReport(reading.health,panelHit)
                 if(report!=lastEye){lastEye=report;eyeReport(report)}
@@ -346,12 +439,12 @@ internal fun ForgeStage(
             if(now-lastMix>=100 && focused) {
                 lastMix=now;mix(WorkshopMix.sample(binding.frames,tracker?.listener(now)))
             }
-            val pointers=if(focused)tracker?.pointers(now).orEmpty() else emptyList()
-            if(binding.recall.update(pointers,now)){
+            val pointers=if(interactive)tracker?.pointers(now).orEmpty() else emptyList()
+            if(interactive && binding.recall.update(pointers,now)){
                 workshop.cancelHold(binding.drag.cancel());binding.picking.reset();recall()
             }
             if(lastRevision!=workshop.revision){ binding.drag.cancel();lastRevision=workshop.revision }
-            if(workshop.editing && lastBring!=workshop.bringTicket){
+            if(interactive && workshop.editing && lastBring!=workshop.bringTicket){
                 lastBring=workshop.bringTicket
                 val here=BenchPlacement();val head=tracker?.head(now)
                 if(head!=null && here.place(head)){
@@ -364,7 +457,7 @@ internal fun ForgeStage(
                         "已移到布置范围边缘。需要时可在设备页把整间工坊移到面前。" else "已把这件家具带到面前。")
                 }else workshop.notice("等待头显定位后再试。")
             }
-            val editHit=if(workshop.editing && focused && !binding.recall.consuming)
+            val editHit=if(workshop.editing && interactive && !binding.recall.consuming)
                 binding.drag.frame(binding.frames,pointers,now,rawWidth*scale,rawHeight*scale) { ray->
                     binding.paletteBlocks(ray,rawWidth*scale,rawHeight*scale)
                 } else null
@@ -372,48 +465,106 @@ internal fun ForgeStage(
                 workshop.drag(editHit)
                 binding.sync(workshop.layout,rawWidth*scale,rawHeight*scale)
             }
+            val input=rig.frame(now,binding.frames.bench,usingTools && !binding.recall.consuming)
             if(models!=null && models.root.valid){
-                models.frame(config,now,focused && !workshop.editing && !roomJump && !binding.recall.consuming)
+                models.frame(config,now,interactive && !workshop.editing && !roomJump && !binding.recall.consuming)
+                if(config.survey>=0 && interactive && !roomJump && !workshop.editing && !binding.recall.consuming){
+                    survey.frame(now,models.reefPoses,binding.frames,eye,reading.sampledAt,pointers,rawWidth*scale,rawHeight*scale)
+                }else if(config.survey>=0)survey.clear()
                 models.showFurnitureEdit(workshop.editing,editHit?.hover ?: workshop.selected,editHit?.held,now)
                 val spot=BladeSpot.from(config,models.bladeLift)
-                val hammerMissing=models.hammerUnavailable && !config.materialMode && !config.dragon
-                if(focused && !roomJump && !hammerMissing && !binding.recall.consuming && !workshop.editing) {
+                val hammerMissing=models.hammerUnavailable && !config.materialMode && !config.dragon && config.rail==null && config.circuit==null && config.garden==null
+                if(interactive && !roomJump && !hammerMissing && !binding.recall.consuming && !workshop.editing) {
                     val usable=if(config.assistedSwing && models.echoUnavailable)config.copy(assistedSwing=false) else config
-                    binding.picking.acceptFrame(binding.frames.bench,usable,now,eye,pointers,rawWidth*scale,rawHeight*scale,focus,hit@{ event ->
+                    val sampleNow=if(input.enabled)maxOf(now,SystemClock.elapsedRealtime()) else now
+                    binding.picking.acceptFrame(binding.frames.bench,usable,sampleNow,eye,pointers,rawWidth*scale,rawHeight*scale,focus,hit@{ event ->
+                        if(config.rail!=null || config.circuit!=null || config.garden!=null){
+                            val count=when{config.garden!=null->9;config.circuit!=null->16;else->8}
+                            if(event.lane in 0 until count){
+                                when{
+                                    config.garden!=null->plot(event.lane)
+                                    config.circuit!=null->relay(event.lane)
+                                    else->train(event.lane)
+                                }
+                                if(config.haptics && event.source in 0..1)runCatching{
+                                    haptic.feedback(HandControllerHapticType(89,140,39),if(event.source==0)HandController.Left else HandController.Right)
+                                }
+                            }
+                            return@hit
+                        }
+                        if(config.catching){
+                            if(event.lane in 0..2)sparks.move(event.lane)
+                            return@hit
+                        }
                         var ignited=false
                         when(event.type) {
                             ForgeInputAction.Use->if(event.station==0 && !config.dragon) {
                                 val echo=binding.picking.echoPose
-                                models.showHammer(binding.picking.hammerPose,echo)
+                                val partner=binding.picking.partnerPose
+                                models.showHammer(binding.picking.hammerPose,echo,partner)
                                 if(models.hammerUnavailable || (echo!=null && models.echoUnavailable))return@hit
+                                if(config.twinHammers && event.source%2==0 && (partner==null || models.partnerUnavailable))return@hit
                                 binding.picking.lastImpactPoint?.let { models.impactAt(it,event.precise) }
-                                ignited=strike(event.precise,event.eyeHammer)
+                                ignited=event.drill?.let{observeDrill(config.dojoId,it)}
+                                    ?: strike(event.precise,event.eyeHammer,event.lane,binding.picking.lastImpact)
                             } else action(event.station)
+                            ForgeInputAction.Moon->config.moon?.let{light(it.run.id,config.bladeStrikes)}
                             ForgeInputAction.Grab->grab(event.station)
-                            ForgeInputAction.Place->place()
+                            ForgeInputAction.Place->if(config.jeweling)socket(event.lane) else place()
                             ForgeInputAction.Drop->drop()
                         }
                         if(config.haptics && event.source in 0..1 && event.type!=ForgeInputAction.Drop) runCatching {
+                            val physical=event.station==0 && event.type==ForgeInputAction.Use &&
+                                !config.dragon && binding.picking.echoPose==null
+                            val rapid=physical && binding.picking.lastImpact-lastHammerPulse[event.source] in 1L..155L
+                            if(physical)lastHammerPulse[event.source]=binding.picking.lastImpact
                             val pulse=when {
+                                rapid && ignited -> HandControllerHapticType(200,150,38)
+                                rapid && event.precise -> HandControllerHapticType(145,205,28)
+                                rapid -> HandControllerHapticType(95,160,22)
                                 ignited -> HandControllerHapticType(220,125,110)
                                 event.precise -> HandControllerHapticType(145,205,60)
                                 else -> HandControllerHapticType(95,160,42)
                             }
                             haptic.feedback(pulse,if(event.source==0)HandController.Left else HandController.Right)
                         }
-                    },models::heldPosition,spot,binding.frames,reading.sampledAt,models.bladeLift)
+                    },models::heldPosition,spot,binding.frames,reading.sampledAt,models.bladeLift,
+                        onAdvice={observeDrill(config.dojoId,it)},hammerInput=input)
                 }else if(workshop.editing || binding.recall.consuming){
                     binding.picking.reset()
                 }
-                models.showGaze(if(focused && !workshop.editing && !roomJump && !hammerMissing && !binding.recall.consuming &&
+                models.showGaze(if(interactive && !workshop.editing && !roomJump && !hammerMissing && !binding.recall.consuming &&
                     config.active && eye!=null) binding.picking.gazeMark else null)
-                val locked=focused && tracker!=null && binding.picking.spotLocked && spot!=null
-                models.showSpot(if(focused)spot else null,locked)
-                models.showHammer(if(focused && !workshop.editing)binding.picking.hammerPose else null,if(focused && !workshop.editing)binding.picking.echoPose else null)
-                if(hammerMissing){
+                val locked=interactive && tracker!=null && binding.picking.spotLocked && spot!=null
+                models.showSpot(if(interactive && !config.etching)spot else null,locked,config.starBeat)
+                models.showRail(config,if(interactive)binding.picking.railFocus else -1,now)
+                models.showCircuit(config,if(interactive)binding.picking.railFocus else -1,now)
+                models.showGarden(config,if(interactive)binding.picking.railFocus else -1,now)
+                models.showSockets(config,if(interactive)binding.picking.etchFocus else -1)
+                models.showPrism(config,if(interactive && locked)binding.picking.etchFocus else -1)
+                val gameTime=config.catching && interactive && !roomJump && !workshop.editing && !binding.recall.consuming
+                if(!gameTime)sparks.freeze()
+                val tracked=!hammerMissing && binding.picking.catchOwner>=0
+                val catcher=if(gameTime)sparks.frame(now,if(tracked)binding.picking.catchLane else -1,tracked){hit->
+                    val source=binding.picking.catchOwner
+                    if(config.haptics && sparks.guide<0 && source in 0..1)runCatching {
+                        val pulse=if(hit)HandControllerHapticType(125,178,52) else HandControllerHapticType(70,150,35)
+                        haptic.feedback(pulse,if(source==0)HandController.Left else HandController.Right)
+                    }
+                } else null
+                models.showCompanion(config,catcher,now,interactive && !workshop.editing)
+                val toolsVisible=interactive && !workshop.editing && !roomJump && !binding.recall.consuming
+                val reference=if(toolsVisible && fitting && rig.step==RigStep.ALIGN && spot!=null)
+                    HammerPose.atFace(spot.center+Point(0f,.115f,0f),HammerRotation.pitch(-90f)) else null
+                models.showHammer(if(toolsVisible)binding.picking.hammerPose else null,
+                    if(toolsVisible)binding.picking.echoPose else null,
+                    reference ?: binding.picking.partnerPose.takeIf{toolsVisible && config.twinHammers},reference!=null)
+                if(hammerMissing && !config.catching){
                     binding.picking.reset()
                     renderNotice="锤子模型加载失败。契约已保存，可重新打开工坊。"
-                } else if(models.echoUnavailable && config.assistedSwing)
+                } else if(models.partnerUnavailable && (config.twinHammers || reference!=null))
+                    renderNotice=if(reference!=null)"参考锤不可用，锤面朝下、柄朝自己即可校准。" else "左锤未能显示，左侧落锤已暂停。"
+                else if(models.echoUnavailable && config.assistedSwing)
                     renderNotice="辅助锤未能显示，可继续用手中的锤子敲击。"
                 else if(renderNotice.isNotEmpty())renderNotice=""
                 if(lastLock!=locked){lastLock=locked;spotLock(locked)}
@@ -480,7 +631,10 @@ internal fun ForgeStage(
                 if(!tablePage || workshop.editing) ledger()
             }
             AttachmentPanel("AnvilHeat",size=heatSize,alignment=AttachmentPanelComponent.Alignment.CENTER) {
-                if(state.active && state.frenzyLeft>0) AnvilFrenzy(state.frenzyLeft,state.frenzySpan,state.reducedEffects)
+                if(state.active && trackerWarning.isNotEmpty())
+                    com.pico.spatial.ui.design.PicoTheme { com.pondledger.mr.content.TrackingNotice(trackerWarning) }
+                else if(state.active && (state.trial || state.dojoId!=0)) trialReadout()
+                else if(state.active && state.frenzyLeft>0) AnvilFrenzy(state.frenzyLeft,state.frenzySpan,state.reducedEffects)
             }
         })
 }

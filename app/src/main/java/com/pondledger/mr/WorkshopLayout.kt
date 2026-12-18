@@ -60,6 +60,11 @@ internal fun furnitureHandle(id:FurnitureId,panelHeight:Float):Point=when(id){
 
 /** Every furniture placement is a sibling in the room frame. Target lists preserve the game station indices. */
 internal class WorkshopFrames(val room:BenchPlacement,val layout:WorkshopLayout){
+    /** Rendering and observation both use the same frame, including seated room anchors. */
+    fun floor():BenchPlacement {
+        val y=if(room.center.y in .30f..1.60f)0f else room.center.y-.77f
+        return BenchPlacement(room.center.copy(y=y),room.yaw)
+    }
     private fun compose(p:FurniturePose)=BenchPlacement(room.world(p.center),room.yaw+p.yaw)
     val bench=compose(layout.bench)
     val tray=compose(layout.tray)

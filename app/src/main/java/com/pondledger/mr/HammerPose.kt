@@ -20,7 +20,7 @@ internal data class HammerRotation(val x:Float,val y:Float,val z:Float,val w:Flo
         w*o.y-x*o.z+y*o.w+z*o.x,w*o.z+x*o.y-y*o.x+z*o.w,w*o.w-x*o.x-y*o.y-z*o.z)
     fun reachableFrom(last:HammerRotation,elapsedMs:Long):Boolean{
         val alignment=abs(x*last.x+y*last.y+z*last.z+w*last.w)
-        val maxTurn=.35f+.024f*elapsedMs.coerceIn(0L,120L)
+        val maxTurn=(.35f+.030f*elapsedMs.coerceIn(0L,120L)).coerceAtMost(2.45f)
         return alignment>=cos(maxTurn*.5f)
     }
     fun blend(other:HammerRotation,t:Float):HammerRotation {
@@ -50,11 +50,23 @@ internal data class HammerRotation(val x:Float,val y:Float,val z:Float,val w:Flo
         }
     }
 }
-internal data class HammerPose(val position:Point,val rotation:HammerRotation){
+internal data class HammerPose @JvmOverloads constructor(
+    val position:Point,val rotation:HammerRotation,val calibration:HammerCalibration?=null
+){
     val face:Point get()=position+rotation.rotate(hammerFaceLocal)
     val faceNormal:Point get()=rotation.rotate(Point(0f,0f,-1f))
-    fun inBench(bench:BenchPlacement)=HammerPose(bench.localPoint(position),HammerRotation.yaw(-bench.yaw)*rotation)
-    fun blend(o:HammerPose,t:Float)=HammerPose(position+(o.position-position)*t,rotation.blend(o.rotation,t))
+    val trackedOrigin:Point get()=calibration?.let{position+rotation.rotate(it.pivot)} ?: position
+    fun inBench(bench:BenchPlacement)=HammerPose(bench.localPoint(position),HammerRotation.yaw(-bench.yaw)*rotation,calibration)
+    fun blend(o:HammerPose,t:Float):HammerPose {
+        val q=rotation.blend(o.rotation,t)
+        // Interpolating two reconstructed handles would swing the virtual head
+        // through an arc even when a head-mounted tracker has not moved at all.
+        if(calibration!=null && calibration==o.calibration){
+            val p=trackedOrigin
+            return atTracker(p+(o.trackedOrigin-p)*t,q,calibration)
+        }
+        return HammerPose(position+(o.position-position)*t,q)
+    }
     companion object {
         val gripOffset=HammerRotation.pitch(-52f)
         /** Fingers curl around a power grip across the palm, with the shaft exiting by the index knuckle. */
@@ -69,13 +81,89 @@ internal data class HammerPose(val position:Point,val rotation:HammerRotation){
             return HammerPose(palm+inward*.012f+forward*.008f,basis*handPitch)
         }
         private val handPitch=HammerRotation.pitch(-20f)
-        fun atFace(contact:Point,rotation:HammerRotation)=HammerPose(contact-rotation.rotate(hammerFaceLocal),rotation)
+        fun atTracker(origin:Point,rotation:HammerRotation,calibration:HammerCalibration)=
+            HammerPose(origin-rotation.rotate(calibration.pivot),rotation,calibration)
+        @JvmOverloads
+        fun atFace(contact:Point,rotation:HammerRotation,calibration:HammerCalibration?=null)=
+            HammerPose(contact-rotation.rotate(hammerFaceLocal),rotation,calibration)
         val docked=atFace(Point(-.11f,.24f,.135f),HammerRotation.pitch(-36f))
     }
 }
 
+internal data class HammerSample(val at:Long, val pose:HammerPose)
+internal data class HammerPath(val epoch:Long, val intermediate:List<HammerSample>)
+
+/** One small inbox per controller. The tracker lock pairs the trace with its visible end pose. */
+internal class ControllerMotion {
+    private val pending = ArrayDeque<HammerSample>(24)
+    private var epoch = 0L
+    private var latest:HammerSample?=null
+
+    fun capture(at:Long, pose:HammerPose?) {
+        if (pose==null || !pose.position.valid()) {
+            if(latest!=null)epoch++
+            pending.clear()
+            latest=null
+            return
+        }
+        val old=latest
+        if(old!=null && at<old.at)return
+        if(old!=null && at-old.at>96L){
+            epoch++
+            pending.clear()
+        }
+        if(pending.lastOrNull()?.at==at)pending.removeLast()
+        val sample=HammerSample(at,pose)
+        latest=sample
+        if(pending.size==24)pending.removeFirst()
+        pending.addLast(sample)
+    }
+
+    fun drain():HammerPath {
+        // Current pose is passed separately, including on a display refresh with no new callback.
+        val trace=if(pending.size>1)pending.dropLast(1) else emptyList()
+        pending.clear()
+        return HammerPath(epoch,trace)
+    }
+}
+
+/** The display can miss two distinct taps while tracking continues. Keep only real,
+ * unjudged local poses. The next frame supplies the post-hit blade and its new target.
+ * Never store an eye lock, point award or synthetic strike in this buffer. */
+internal class SwingCarry(
+    private val state:ForgeSceneState,
+    private val started:Long,
+    bench:BenchPlacement
+) {
+    private val center=bench.center
+    private val yaw=bench.yaw
+    private val tail=ArrayDeque<HammerSample>(8)
+    val through get()=tail.lastOrNull()?.at ?: Long.MIN_VALUE
+    fun awaiting(next:ForgeSceneState)=next.strikeSerial==state.strikeSerial
+    fun valid(next:ForgeSceneState,now:Long,bench:BenchPlacement):Boolean {
+        val first=tail.firstOrNull() ?:return false
+        return now-started in 0L..96L && now-first.at<=190L &&
+            (!awaiting(next) || now-started<=52L) &&
+            next.strikeSerial-state.strikeSerial in 0..1 &&
+            state.boardRevision==next.boardRevision && state.recenterSerial==next.recenterSerial &&
+            state.dojoId==next.dojoId && state.trial==next.trial && state.etching==next.etching &&
+            state.concert==next.concert && state.hasWorkpiece==next.hasWorkpiece &&
+            state.bladeLook?.seed==next.bladeLook?.seed && state.forgedOre==next.forgedOre &&
+            state.precisionOn==next.precisionOn && bench.center==center && bench.yaw==yaw
+    }
+    fun append(pose:HammerPose,at:Long){
+        if(at<=through)return
+        if(tail.size==24)tail.removeFirst()
+        tail.addLast(HammerSample(at,pose))
+    }
+    fun replay(deliver:(HammerPose,Long)->Unit) {
+        for(sample in tail)deliver(sample.pose,sample.at)
+    }
+}
+
 internal object ForgeCadence {
-    const val MIN_STRIKE_MS = 90L
+    const val MIN_STRIKE_MS = 64L
+    const val ASSIST_INTERVAL_MS = 90L
     const val ASSIST_RAISED_MS = 30L
     const val ASSIST_CONTACT_MS = 52L
     const val ASSIST_HOLD_MS = 65L
@@ -84,7 +172,8 @@ internal object ForgeCadence {
 
 /** The optional seated-assist echo has the same working face as the tool in the player's hand. */
 internal class RemoteHammer(val start:HammerPose,val contact:Point,val precision:Boolean,val source:Int,
-                           val started:Long,val serial:Int,val targetT:Float,val initialLift:Float){
+                           val started:Long,val serial:Int,val targetT:Float,val initialLift:Float,
+                           val lane:Int= -1,val gazePicked:Boolean=false){
     var delivered=false
     private val raised=HammerPose.atFace(contact+Point(.012f,.074f,.018f),HammerRotation.pitch(-46f))
     private val hit=HammerPose.atFace(contact,HammerRotation.pitch(-90f))

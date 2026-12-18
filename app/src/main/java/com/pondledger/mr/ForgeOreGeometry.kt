@@ -103,6 +103,68 @@ internal object ForgeOreGeometry {
         }
     }
 
+    /** Same supporting matrix and pivot as the stock specimens. Each tile has a UV gutter
+     * so the lower mip levels mix striations inside a mineral, not across its neighbours. */
+    fun cut(k:Mineral):Pair<FurnitureSurface,FurnitureSurface>{
+        val sample=Specimen()
+        val column=k.ordinal%4
+        with(sample){
+            val y=listOf(5f,1f,-3f)[k.family]
+            grow(Point(0f,-30.3f,0f),Point(-.5f,y,0f),30f,8,.31f,.63f,.84f)
+            fun crystal(x:Float,z:Float,h:Float,r:Float,n:Int,t:Float,f:Float=1f){
+                val shoulder=if(k.family==0).57f else .68f+.04f*(column%3)
+                grow(Point(x*.38f,-18f,z*.38f),Point(x,h,z),r,n,t,shoulder,f,
+                    (if(x<0)0 else 1).coerceAtMost(n-1))
+            }
+            when(k.family){
+                0->{ // Compact cubes, layered fans, studded nodules and a rosette.
+                    val count=listOf(4,7,6,8)[column]
+                    crystal(-2f,-4f,if(column==1)36f else 30f,17f+column%2,4+column,.35f)
+                    for(i in 0 until count){
+                        val a=(i+.23*column)*2*PI/count
+                        val dx=cos(a).toFloat()
+                        val dz=sin(a).toFloat()
+                        val low=if(column==0)14f else 10f
+                        val dist=if(column==3)26f else 23f
+                        crystal(dist*dx,dist*.93f*dz,low+(i*11+column*3)%16,if(column==0)15f else 11f,
+                            listOf(4,6,8,5)[column],i*.13f,if(column==1).48f else .92f)
+                    }
+                }
+                1->{ // Two overlapping arcs of narrow platelets.
+                    val n=column+3
+                    for(layer in 0..1){
+                        val count=n-layer
+                        for(i in 0 until count){
+                            val q=(i.toFloat()/(count-1)-.5f)*2
+                            val h=39f-14f*q*q-11f*layer+if(column==2 && i%2==0)3f else 0f
+                            val z=if(layer==0)-10f+column*2 else 15f
+                            crystal(q*(26f-3f*layer),z,h,14f-column,4+column,.2f+i*.13f,.49f+.09f*column)
+                        }
+                    }
+                    if(column==1 || column==3)crystal(1f,22f,17f,10f,5,.76f,.62f)
+                }
+                else->{ // Split towers, side sprays and spiral quartz spires.
+                    val n=listOf(3,5,6,8)[column]
+                    crystal(if(column==0)-8f else 4f,-6f,42f,if(column==0)14f else 16f,6,.32f)
+                    if(column==0)crystal(11f,3f,38f,13f,6,.65f)
+                    for(i in 0 until n){
+                        val a=(i+.16)*PI*2/n
+                        val dx=cos(a).toFloat()
+                        val dz=sin(a).toFloat()
+                        val height=if(column==3)12f+i*3f else 16f+((i*11+column)%19)
+                        crystal(27f*dx,23f*dz,height,if(column<2)12f else 9f,5+column%3,.67f+i*.13f,.91f)
+                    }
+                }
+            }
+            for(i in rock.uvs.indices){
+                val (u,v)=rock.uvs[i]
+                rock.uvs[i]=(column+.064f+.872f*u.coerceIn(0f,1f))/4f to
+                    (k.family+.064f+.872f*v.coerceIn(0f,1f))/3f
+            }
+        }
+        return sample.rock to sample.seam
+    }
+
     private val samples by lazy {
         listOf(Specimen().apply { magnetite() }, Specimen().apply { silver() }, Specimen().apply { dragon() })
     }

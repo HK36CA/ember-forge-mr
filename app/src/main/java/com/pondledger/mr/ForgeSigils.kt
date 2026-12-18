@@ -54,6 +54,25 @@ internal object ForgeSigils {
         }
     }
 
+    /** The points start outside the contact circle, clear of both existing reticles. */
+    fun gateStar()=FurnitureGeometry().apply{
+        for(i in 0..7){
+            val a=TAU*(i+.5f)/8
+            val long=i%2==0
+            val foot=BladeSpot.RADIUS+.0039f
+            val tip=if(long).038f else .033f
+            fun kite(w:Float,h:Float,y:Float,color:Int){
+                val path=listOf(polar(a,foot,y),polar(a-w,.026f,y),polar(a,h,y),polar(a+w,.026f,y))
+                val tile=surfaces.getOrPut(color){FurnitureSurface()}
+                tile.face(path)
+                tile.face(path.asReversed())
+            }
+            kite(.21f,tip+.0022f,.0013f,0x331744)
+            kite(.153f,tip,.0022f,0xFFE600)
+            crystal(polar(a,.026f,.003f),Point(.0019f,.0012f,.0019f),PEARL)
+        }
+    }
+
     fun sight(tint: Int)=FurnitureGeometry().apply {
         repeat(4) { i ->
             val a=TAU*i/4

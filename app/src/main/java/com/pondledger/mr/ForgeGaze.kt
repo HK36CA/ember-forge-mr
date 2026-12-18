@@ -204,7 +204,7 @@ internal class GazeDwell {
         last = now
         // A cached ray can stay visible for 160 ms. Repainting one sample must never lock a blade target.
         val elapsed = eyeSampleAt - since
-        val baseDuration = if (next == BLADE_GAZE) BLADE_DWELL_MS else WORKSHOP_DWELL_MS
+        val baseDuration = if (next in BLADE_GAZE..BLADE_GAZE+4) BLADE_DWELL_MS else WORKSHOP_DWELL_MS
         val duration = (baseDuration * durationPercent + 99) / 100
         steps = if (next < 0) 0 else (elapsed.coerceIn(0L,duration)*8L / duration).toInt()
     }

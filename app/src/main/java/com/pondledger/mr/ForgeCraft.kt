@@ -9,7 +9,7 @@ enum class ForgeMethod(val title: String, val detail: String) {
 }
 
 enum class Temper(val label: String) {
-    NONE("未淬印"), TIDE("潮汐护印"), SUN("赤日金印")
+    NONE("未淬印"), TIDE("潮汐护印"), SUN("赤日金印"), MOON("月虹印"), AMBER("鎏金印")
 }
 
 enum class ForgeTide(val title: String, val effect: String) {
@@ -25,7 +25,8 @@ enum class ForgeTide(val title: String, val effect: String) {
 
 /** Short contracts teach the normal rules. The other contracts rotate through the seven skies. */
 val ForgeGame.tide: ForgeTide get() = when {
-    days == 7 || endless -> ForgeTide.entries[1 + (day - 1) % 7]
+    tournament -> listOf(ForgeTide.STAR,ForgeTide.MARKET,ForgeTide.GALE,ForgeTide.ECHO,ForgeTide.VEIL,ForgeTide.AURORA)[(day-1)%6]
+    days == 7 || voyage || endless -> ForgeTide.entries[1 + (day - 1) % 7]
     days == 24 && day >= 4 -> ForgeTide.entries[1 + (day - 4) % 7]
     else -> ForgeTide.STILL
 }
@@ -36,22 +37,44 @@ enum class RelicBond(val title: String, val a: Relic, val b: Relic, val effect: 
     TWINS("日月同辉", Relic.SUNSTONE, Relic.SALT, "淬印少花一格蓄能"),
     PACT("商路通达", Relic.TOLL, Relic.PURSE, "超额进贡的分成提高五个百分点"),
     STARS("星河和鸣", Relic.ASTROLABE, Relic.CHIME, "入神时，眼动锁靶后亲手精准锻打再加五张大成功签"),
-    BELL("晨钟暮鼓", Relic.BELL, Relic.ECHO, "每次精准三连再额外积攒一格蓄能");
+    BELL("晨钟暮鼓", Relic.BELL, Relic.ECHO, "每次精准三连再额外积攒一格蓄能"),
+    CARAVAN("百港来信",Relic.MAP,Relic.FLAG,"委托酬金再增加 10%"),
+    BLEND("星银合流",Relic.DUST,Relic.CRUCIBLE,"上砧时龙晶起始剑值增加 25%"),
+    GLOW("星火长歌",Relic.STARFIRE,Relic.FIREFLY,"入神时精准落锤再增加 3 张大成功签"),
+    SPRING("泉上磨锋",Relic.WATER,Relic.STONE,"第六锤成剑时再增加 12% 剑值"),
+    PHOENIX("丹凤朝阳",Relic.PLUME,Relic.COAL,"每次点燃入神再存 1 枚火种"),
+    AFTERGLOW("余光不熄",Relic.CINDER,Relic.STARFIRE,"入神结束再留 1 格蓄能"),
+    RAIN("及时雨",Relic.DEW,Relic.SUNSTONE,"淬赤日印再存 2 枚火种"),
+    SHELLSONG("贝壳听潮",Relic.PEARL,Relic.SCALE,"护印生效时再存 2 枚火种"),
+    ECLIPSE("日月相望",Relic.ORBIT,Relic.MERIDIAN,"精准命中两端或中心时，再加 3 张大成功签"),
+    HIGHNOON("天极",Relic.MERIDIAN,Relic.PUPIL,"目光锁靶后精准落锤，再存 1 枚火种"),
+    COURIER("风驰",Relic.SEAL,Relic.MAP,"加急委托酬金再提高 15%"),
+    BAZAAR("夜市",Relic.AMULET,Relic.PURSE,"淬印作品出售时再多得 12%"),
+    RIBBON("结彩",Relic.TASSEL,Relic.CHIME,"精准二连时再存 1 枚火种"),
+    FEST("花朝",Relic.DRUM,Relic.ECHO,"每逢连续精准第四锤再多蓄能 1 格"),
+    MOUNTAIN("青山",Relic.MOSS,Relic.WATER,"磁铁矿上砧时多蓄能 1 格"),
+    JADE("璞玉",Relic.JADECORE,Relic.CRUCIBLE,"龙晶成剑时再增加 12% 剑值");
 
     fun active(game: ForgeGame) = game.count(a) > 0 && game.count(b) > 0
     fun completes(game: ForgeGame, addition: Relic): Boolean = game.count(addition) == 0 &&
         ((addition == a && game.count(b) > 0) || (addition == b && game.count(a) > 0))
 }
 
-val ForgeGame.quenchCost get() = (if (tide == ForgeTide.VEIL) 2 else 4) - if (RelicBond.TWINS.active(this)) 1 else 0
-val ForgeGame.canQuench get() = phase == Phase.FORGE && strikes >= 1 && temper == Temper.NONE &&
-    !isFrenzy && charge in quenchCost..9
+val ForgeGame.quenchCost get() = ((if (tide == ForgeTide.VEIL) 2 else 4) - (if (RelicBond.TWINS.active(this)) 1 else 0) -
+    (if(roadEffect==RoadEffect.MIST)2 else 0)-power(RelicPath.RIPPLE)-air.level(ShipKit.ROPE)).coerceAtLeast(1)
+val ForgeGame.quenchRefund get()=minOf(quenchCost,familiar.bonus(Hearthling.RAY)+if(hammerVariant==24)1 else 0)
+val ForgeGame.canQuench get() = phase == Phase.FORGE && (strikes >= 1 || tournament && charge==10) && temper == Temper.NONE &&
+    !isFrenzy && charge in quenchCost..(if(tournament)10 else 9)
 val ForgeGame.noLoss get() = isFrenzy || charge >= 10
-val ForgeGame.sellValue: BigInteger get() = value.percent(100 +
-    (if (tide == ForgeTide.MARKET) 25 else 0) + 6 * count(Relic.PURSE))
-val ForgeGame.surplusPercent get() = (if (tide == ForgeTide.AURORA) 85 else 70) + if (RelicBond.PACT.active(this)) 5 else 0
+val ForgeGame.sellValue: BigInteger get() = value.percent(100 + (if(strikes>=6)8*sample.rank(Mineral.AMBER) else 0) + (if(strikes>=6)5*lantern.rank(Keepsake.CITY) else 0) + 4*seal.rank(PrismSkill.TRADE) + (if(seat.premium)35 else 0) +
+    12*power(RelicPath.DEALER)+(if(temper!=Temper.NONE)9*count(Relic.AMULET)+(if(RelicBond.BAZAAR.active(this))12 else 0) else 0)+
+    (if (tide == ForgeTide.MARKET) 25 else 0) + 6 * count(Relic.PURSE)+4*studyLevel(CraftStudy.MARKET)+
+    (if(strikes>=6)4*ink(SeasonSeal.MARKET)+8*cores.rank(HammerCore.SALE)+22*path.count(ForgePlan.WAGON)+12*count(Relic.FLAG) else 0)+
+    (if(wish.light==5)10*wish.rank(LanternArt.MARKET) else 0)+(if(temper==Temper.AMBER)70 else 0)+when(roadEffect){RoadEffect.CARGO->45;RoadEffect.MARKET->20;else->0})
+val ForgeGame.sunBonus get()=30+(if(hammerVariant==28)21 else 0)+5*count(Relic.SUNSTONE)+7*cores.rank(HammerCore.SUN)
+val ForgeGame.surplusPercent get() = (if (tide == ForgeTide.AURORA) 85 else 70) + 3*power(RelicPath.DEALER) + if (RelicBond.PACT.active(this)) 5 else 0
 val ForgeGame.successiveBonus get() = if (chain >= 2) (chain / 2).coerceAtMost(3) else 0
-val ForgeGame.runeName get() = listOf("铁砧", "贡台", "遗物炉")[rune]
+val ForgeGame.runeName get() = listOf("铁砧", "贡台", "遗物炉").getOrNull(rune) ?: "回响"
 val ForgeGame.dragonAwake get() = phase == Phase.DRAGON && dragonHp <= 3
 
 fun ForgeGame.methodForNextBlade(choice: ForgeMethod): ForgeGame =
@@ -59,16 +82,25 @@ fun ForgeGame.methodForNextBlade(choice: ForgeMethod): ForgeGame =
 
 fun ForgeGame.quench(kind: Temper): ForgeGame {
     if (kind == Temper.NONE || !canQuench) return this
+    if (kind==Temper.TIDE && ward && !tournament) return this
+    if(kind==Temper.MOON && !moonKnown || kind==Temper.AMBER && !path.has(ForgePlan.AMBER)) return this
     val solar = kind == Temper.SUN
-    val newValue = if (solar) value.percent(130 + 5 * count(Relic.SUNSTONE)) else value
-    val result = if (solar) "赤日金印 · 剑值升至 ${compactPoints(newValue)}，随后每锤损伤加 3 签。"
-                 else "潮汐护印 · 抵住下一次损毁或损伤。"
-    return copy(temper = kind, ward = !solar, charge = charge - quenchCost, value = newValue,
-        best = best.max(newValue), last = result)
+    val newValue = if (solar) value.percent(100 + sunBonus) else value
+    val result = when(kind) {
+        Temper.SUN -> "赤日金印 +$sunBonus% · 剑值升至 ${compactPoints(newValue)}，随后每锤损伤加 3 签。"
+        Temper.MOON -> "月虹印 · 精准连击中，维持会转为成功。"
+        Temper.AMBER -> "鎏金印 · 整剑卖价加 70%，进贡剑值少计 20%。"
+        else -> "潮汐护印 · 抵住下一次损毁或损伤。"
+    }
+    val refund=quenchRefund+(if(hammerVariant==36 && kind==Temper.TIDE)2 else 0)
+    val seeds=(count(Relic.DEW)+(if(solar && RelicBond.RAIN.active(this))2 else 0)).coerceAtMost(8-bonus)
+    val energy=(charge-quenchCost+refund+2*power(RelicPath.SURGE)+(if(tournament && gala.set(Judge.WAVE))3 else 0)).coerceAtMost(10)
+    return copy(temper = kind, ward = ward || kind==Temper.TIDE, charge = energy, value = newValue,
+        bonus=bonus+seeds,best = best.max(newValue), last = result+(if(seeds>0)" 火种 +$seeds" else ""))
 }
 
 fun ForgeGame.chooseOrder(rush: Boolean): ForgeGame {
-    if (phase != Phase.MATERIAL || held >= 0 || commissionPaid || blanks != 3) return this
+    if (tournament || phase != Phase.MATERIAL || held >= 0 || commissionPaid || blanks != startingBlanks) return this
     return copy(express = rush)
 }
 
@@ -76,6 +108,7 @@ internal val ForgeGame.waitingForSeal get() = phase == Phase.DRAGON && echoRune 
 
 /** A short echo follows each of the final three seals. Mistakes spend a shield and restart that pair. */
 internal fun ForgeGame.respondToSeal(slot: Int): ForgeGame {
+    if(voyage) return reply(slot)
     if (phase != Phase.DRAGON || slot !in 0..2) return this
     if (slot != rune) {
         val lost = shields <= 1

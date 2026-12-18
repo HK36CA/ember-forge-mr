@@ -20,5 +20,28 @@ internal enum class ForgeFinish(val asset:String, val metallic:Float, val roughn
     SLATE("slate_masonry",.04f,.90f),
     MAGNETITE("magnetite",.28f,.63f),
     STARSILVER("starsilver",.35f,.55f),
-    DRAGONCRYSTAL("dragoncrystal",.18f,.38f)
+    DRAGONCRYSTAL("dragoncrystal",.18f,.38f),
+    AURORA("horizon_aurora",0f,1f),
+    HARBOR("horizon_harbor",0f,1f),
+    CALDERA("horizon_caldera",0f,1f),
+    FESTIVAL("horizon_festival",0f,1f),
+    WATERFALL("horizon_jade",0f,1f),
+    EMBROIDERY("sky_sails",.12f,.58f),
+    NACRE("tide_nacre",.34f,.29f),
+    REEF("horizon_reef",0f,1f),
+    PALACE("horizon_palace",0f,1f),
+    DAMASK("gala_silk",.13f,.52f),
+    CLOCK("horizon_clock",0f,1f),
+    GROVE("horizon_grove",0f,1f),
+    WHALE("horizon_whale",0f,1f),
+    CLOUD_INLAY("cloud_inlay",.19f,.36f),
+    MOON_SILK("moon_silk",.05f,.59f),
+    BAZAAR("horizon_bazaar",0f,1f),
+    BAZAAR_SILK("bazaar_rug",.06f,.69f),
+    MINERAL("mineral_cuts",.27f,.34f),
+    PHOENIX("horizon_phoenix",0f,1f),
+    THUNDER("horizon_thunder",0f,1f),
+    KITE("horizon_kite",0f,1f);
+
+    val backdrop get() = asset.startsWith("horizon_")
 }

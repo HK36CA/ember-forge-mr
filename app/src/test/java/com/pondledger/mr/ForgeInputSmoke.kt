@@ -8,6 +8,34 @@ import org.junit.Test
 import kotlin.math.sqrt
 
 class ForgeInputSmoke {
+    @Test fun rabbitConfirmsOneCatchWithoutCreatingAStationOrHammerHit(){
+        val bench=BenchPlacement(Point(.12f,.71f,-.2f),.37f)
+        val point=bench.world(MoonRabbit.targets[1])
+        val origin=bench.world(Point(-.19f,.61f,.52f))
+        val aim=Aim(origin,(point-origin).unit()!!)
+        val away=Aim(origin,Point(0f,1f,0f))
+        val cue=MoonCue(TaleRun(1),0)
+        for(hand in listOf(1,3)){
+            val events=mutableListOf<ForgePress>()
+            val picker=ForgePicking()
+            val state=ForgeSceneState(active=true,materialMode=false,bladeStrikes=1,moon=cue,eyeEnabled=hand==3)
+            fun frame(t:Long,pressure:Float,q:ForgeSceneState=state){
+                picker.acceptFrame(bench,q,t,if(hand==3)aim else null,
+                    listOf(Pointer(if(hand==3)away else aim,origin,pressure,hand)),.4f,.25f,{},{events.add(it)},{})
+            }
+            frame(100,0f)
+            frame(225,0f)
+            frame(365,0f)
+            assertTrue(events.isEmpty())
+            frame(380,1f)
+            frame(630,1f)
+            frame(700,0f,state.copy(moon=null))
+            frame(980,1f,state.copy(moon=null))
+            assertEquals(listOf(ForgeInputAction.Moon),events.map{it.type})
+            assertFalse(picker.spotLocked)
+            assertNull(picker.echoPose)
+        }
+    }
     @Test
     fun eyeSamplesDriveThreePointCheckWithEitherClock() {
         val panel=BenchPlacement(Point(.73f,1.4f,-.9f),.63f)

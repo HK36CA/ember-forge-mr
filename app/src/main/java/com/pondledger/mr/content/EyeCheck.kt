@@ -62,7 +62,9 @@ internal fun EyeDeviceReadout(s: ForgeSession) {
             EyePanelPoint(point.x/size.width,point.y/size.height) else null)
         val aspect by rememberUpdatedState(if(size!=null && size.height>0)size.width.toFloat()/size.height else 0f)
         val receiving by rememberUpdatedState(live)
-        LaunchedEffect(Unit) {
+        val reading=s.academy.open
+        LaunchedEffect(reading) {
+            if(reading)return@LaunchedEffect
             val check=EyeCheckSequence()
             while(isActive){
                 step=check.update(SystemClock.elapsedRealtime(),receiving,cursor,aspect)

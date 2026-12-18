@@ -1,32 +1,14 @@
 package com.pondledger.mr.content
 
-import com.pondledger.mr.theme.ForgeSwatch
 import android.os.SystemClock
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.pico.spatial.ui.design.Button
-import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
-import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.platform.LocalSpatialContainerStateManager
 import com.pondledger.mr.*
-import com.pondledger.mr.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -35,6 +17,10 @@ fun HomeStage() {
     val app = LocalContext.current.applicationContext
     val session = remember(app) { ForgeSession(app) }
     val focused by LocalSpatialContainerStateManager.current.isFocused
+    val reading = session.academy.open
+    val rig=session.rig
+    val fitting=session.page==Page.DEVICES && rig.preview
+    val sampleSteel=remember{DojoSetup().look}
     var hadFocus by remember { mutableStateOf(false) }
     DisposableEffect(session) { onDispose { session.close() } }
     LaunchedEffect(focused) {
@@ -42,36 +28,116 @@ fun HomeStage() {
         if (focused) { hadFocus = true; session.refreshPermission() }
         else if (hadFocus) session.pause()
     }
-    val g = session.game
+    val dojo=if(session.page==Page.DOJO)session.dojo else null
+    val drill=dojo?.run?.takeIf{dojo.playing}
+    val toolPreview=dojo?.screen==DojoScreen.TOOLS
+    val beatRound=if(drill?.course==DojoCourse.METER && focused && !reading)dojo?.round else null
+    LaunchedEffect(beatRound){
+        if(beatRound==null || drill==null)return@LaunchedEffect
+        val step=drill.period.toLong()
+        var beat=SystemClock.elapsedRealtime()+step
+        while(isActive){
+            delay((beat-SystemClock.elapsedRealtime()).coerceAtLeast(1L))
+            session.dojoBeat(beatRound)
+            val now=SystemClock.elapsedRealtime()
+            do{beat+=step}while(beat<=now)
+        }
+    }
+    val etch=if(session.page==Page.ETCHING)session.prism.run else null
+    val music=session.tides
+    val concert=session.page==Page.CONCERT && music.conducting
+    val recital=concert && !music.live
+    val song=if(concert)music.run?.song else null
+    val demo=remember(song,recital){if(recital && song!=null)BladeLook(123L+song.ordinal,song.glaze,song.form) else null}
+    LaunchedEffect(concert,focused,music.revision,reading){
+        if(concert && focused && !reading)music.demonstrate()
+    }
+    val gems=session.jewelRun.takeIf{session.page==Page.JEWELS && !session.gemBook}
+    val jeweling=gems!=null
+    val sample=remember{BladeLook(17631L,0,1)}
+    val shelter=session.page==Page.SPIRITS
+    val gathering=session.page==Page.CATCH
+    val catching=gathering && session.sparks.trip!=null
+    val peek=if(shelter)session.sparks.selected else -1
+    val entering=etch!=null
+    val inlay=remember(etch?.key){etch?.let { PrismRoute.look(it.key) }}
+    val planting=session.page==Page.GARDEN
+    val garden=session.account.archive.garden.takeIf{planting && session.garden.tab==0}
+    val lamps=session.page==Page.CIRCUIT
+    val circuit=session.account.archive.circuit.run?.takeIf{lamps && session.circuitPlaying}
+    val railway=session.page==Page.RAIL
+    val rail=session.account.archive.rail.trip?.takeIf{railway && it.onTrack}
+    val seaGuide=session.page==Page.REEF
+    val survey=if(seaGuide)session.reef.route else -1
+    val vista=when{
+        survey>=0->WorkshopVista.REEF
+        etch!=null && session.immersive->PrismRoute.skies[PrismRoute.world(etch.key)]
+        else->session.vista
+    }
+    val g = session.stageGame.takeUnless { fitting || entering || gathering || shelter || recital || seaGuide || railway || lamps || planting }
+    val playing = session.page == Page.TRIAL
+    val track = if (playing) session.trials.run else null
+    val sky = session.page in listOf(Page.TRACKS, Page.TRIAL, Page.RECAP, Page.PRISM, Page.ETCHING, Page.SPIRITS,Page.CATCH,Page.CONCERT)
+    LaunchedEffect(playing, focused, reading) {
+        if (playing && focused && !reading) while (isActive && session.page == Page.TRIAL && !session.academy.open) {
+            session.advanceTrial()
+            delay(24)
+        }
+    }
+    LaunchedEffect(session.page, focused) {
+        if (focused && session.page in listOf(Page.HOME, Page.TRACKS, Page.JOURNAL)) while(isActive) {
+            session.refreshCalendar()
+            delay(30000)
+        }
+    }
     val account = session.account
+    val partner=when {
+        shelter -> HearthBond(peek,account.spirits.ranks[peek])
+        catching -> account.spirits.bond.takeIf{it.kind!=null} ?: HearthBond(SparkCourses.home(session.sparks.course).ordinal,1)
+        session.page==Page.TABLE && g!=null && g.phase in listOf(Phase.MATERIAL,Phase.FORGE,Phase.RELICS) -> g.familiar
+        else -> HearthBond()
+    }
     val shelf = remember(account.collection, account.displaySwordId) { SwordShelf(account.exhibition, account.displaySwordId) }
-    val viewing = session.page == Page.SHOWCASE
+    val setDisplay=session.page==Page.SET_VIEW
+    val trio=session.page==Page.TRIO || setDisplay
+    val viewing = session.page == Page.SHOWCASE || trio
+    val cases=account.archive.cases
+    val setItems=remember(setDisplay,cases,account.collection){
+        if(setDisplay)cases.lineup(account.collection).filterNotNull() else emptyList()
+    }
+    val lineup=remember(trio,setDisplay,account.archive.tour,account.collection,setItems){
+        if(setDisplay)setItems.map{it.look}
+        else if(trio)account.archive.tour.lineup(account.collection).mapNotNull{it?.look} else emptyList()
+    }
     val trying = session.trySkin.takeIf { session.page == Page.SHOP }
     LaunchedEffect(session.cleanShot, focused, session.page) {
         if (session.cleanShot) {
-            if (focused && (viewing || trying != null)) delay(12000)
+            if (focused && (viewing || trying != null || session.page==Page.VISTAS)) delay(12000)
             session.restoreBoard()
         }
     }
-    val mountedSkins = remember(account.equipped, trying) {
+    val rented=dojo?.setup?.hammer
+    val mountedSkins = remember(account.equipped, trying,rented) {
         SkinSlot.entries.associateWith {
-            if (trying != null && trying.slot != SkinSlot.HAMMER && it != SkinSlot.HAMMER) trying.variant
+            if(it==SkinSlot.HAMMER && rented!=null) rented
+            else if (trying != null && trying.slot != SkinSlot.HAMMER && it != SkinSlot.HAMMER) trying.variant
             else account.equippedSkin(it).variant
         }
     }
     val exhibited = remember(shelf) { shelf.items.map { it.look } }
-    val ticking = session.page == Page.TABLE && g?.phase == Phase.FORGE && g.isFrenzy
+    val ticking = !reading && session.lesson==null && session.page == Page.TABLE && g?.phase == Phase.FORGE && g.isFrenzy
     val intense = ticking || (session.page == Page.TABLE && g?.phase == Phase.DRAGON)
-    LaunchedEffect(session.immersive, intense, focused) { session.soundscape(intense) }
+    LaunchedEffect(vista, intense, focused, sky) { session.soundscape(vista, intense, sky) }
     LaunchedEffect(session.page, focused, ticking) {
         if (!focused) return@LaunchedEffect
         if (session.page == Page.DEVICES) while (isActive) { session.refreshPermission(); delay(650) }
         if (ticking) {
             var then = SystemClock.elapsedRealtime()
-            while (isActive) {
-                val left = session.game?.frenzyMs ?: break
+            while (isActive && !session.academy.open) {
+                val left = session.stageGame?.frenzyMs ?: break
                 if (left <= 0) break
                 delay(FrenzyRhythm.nextTickDelay(left))
+                if(session.academy.open)break
                 val now = SystemClock.elapsedRealtime()
                 session.tick((now - then).coerceIn(0, Int.MAX_VALUE.toLong()).toInt())
                 then = now
@@ -80,108 +146,202 @@ fun HomeStage() {
     }
     ForgeStage(
         state = ForgeSceneState(
-            active = session.page == Page.TABLE && g?.phase in listOf(Phase.FORGE, Phase.MATERIAL, Phase.DRAGON),
-            selected = session.selected, strikeSerial = g?.totalStrikes ?: 0,
-            eyeEnabled = session.eyeEnabled, eyeInspect = session.page == Page.DEVICES, recenterSerial = session.recenterSerial,
-            heat = if (g?.isFrenzy == true) 1f else (.26f + .065f * (g?.grade ?: 0)).coerceAtMost(.96f),
-            materialMode = session.workshop.editing || g?.phase == Phase.MATERIAL,
-            heldMaterial = if (session.workshop.editing) -1 else g?.held ?: -1,
+            readingGuide=reading,
+            rail=rail,circuit=circuit,garden=garden,gardenFrom=if(garden!=null)session.garden.index else -1,
+            dojoId=if(fitting)TrackerRig.TEST_ROUND else if(drill!=null)session.dojo.round else 0,
+            twinHammers=drill?.duet==true || (session.twinHammers && session.lesson==null &&
+                session.page==Page.TABLE && g?.phase==Phase.FORGE && !g.outOfHits),
+            duetSide=if(drill?.duet==true)if(drill.leftNext)0 else 1 else -1,
+            active = fitting || drill!=null || toolPreview || garden!=null || circuit!=null && !circuit.done || rail!=null && !session.railReading || jeweling || concert || catching || etch?.locked==false || playing || session.page == Page.TABLE && g?.council==false && g.phase in listOf(Phase.FORGE, Phase.MATERIAL, Phase.DRAGON),
+            gateLights=if(vista==WorkshopVista.PHOENIX)session.account.archive.spire.gateLights else 0,
+            stormChain=if(vista==WorkshopVista.THUNDER && session.page==Page.TABLE && g?.phase==Phase.FORGE)g.chain else 0,
+            kitePhoto=session.page==Page.VISTAS && session.cleanShot && focused && vista==WorkshopVista.KITE,
+            stormPhoto=session.page==Page.VISTAS && session.cleanShot && focused && vista==WorkshopVista.THUNDER,
+            phoenixPhoto=session.page==Page.VISTAS && session.cleanShot && focused && vista==WorkshopVista.PHOENIX,
+            marketLamps=if(vista==WorkshopVista.BAZAAR)session.account.archive.market.lights else 0,
+            marketSales=if(vista==WorkshopVista.BAZAAR)session.account.archive.market.sales else 0,
+            caravanPhoto=session.page==Page.VISTAS && session.cleanShot && focused && vista==WorkshopVista.BAZAAR,
+            whaleLights=if(vista==WorkshopVista.WHALE)session.account.archive.relay.crests else 0,
+            whaleRounds=if(vista==WorkshopVista.WHALE)session.account.archive.relay.rounds else 0,
+            whalePhoto=session.page==Page.VISTAS && session.cleanShot && focused && vista==WorkshopVista.WHALE,
+            deerCall=session.deerCall,
+            grovePhoto=session.page==Page.VISTAS && session.cleanShot && focused && vista==WorkshopVista.GROVE,
+            groveSeals=if(vista==WorkshopVista.GROVE)session.account.archive.songs.seen else 0,
+            groveCount=if(vista==WorkshopVista.GROVE)session.account.archive.songs.complete else 0,
+            groveEnding=if(vista==WorkshopVista.GROVE)g?.stanza?.takeIf{it.enabled && it.beat==3}?.ending?.ordinal ?: -1 else -1,
+            courtLights=if(vista==WorkshopVista.PALACE)session.account.archive.gala.courtLights(g.takeIf{session.page==Page.TABLE}) else 0,
+            concert=concert,demonstrating=fitting && !rig.atTarget || toolPreview || concert && music.listening,
+            catching=catching,spirit=partner.pet,growth=partner.rank,perch=shelter,
+            trial = playing,
+            beatAt = if (playing) session.trials.targetAt else null, beatInterval = track?.span ?: 0,
+            selected = session.selected,
+            strikeSerial = if(fitting)rig.shots.size else if(dojo!=null)dojo.run?.hits ?: 0 else if(concert)music.serial else if(entering)session.prism.serial else if(playing)session.trials.impacts else g?.totalStrikes ?: 0,
+            prismCode=if(concert)PrismCells.pack(List(5){if(it!=music.lit)0 else if(music.fault)2 else 1}) else etch?.code ?: -1,
+            prismHint=if(concert)music.hint else if(entering)session.prism.hint else -1,
+            boardRevision=if(fitting)Int.MIN_VALUE+rig.revision else if(dojo!=null)-10000000-dojo.round else if(garden!=null)3000000+session.garden.revision%1000000 else if(circuit!=null)2000000+circuit.id*1024+circuit.log.length else if(rail!=null)1000000+rail.stop*128+rail.board.steps else if(concert)-music.revision-1 else if(entering)session.prism.revision else 0,
+            eyeEnabled = session.eyeEnabled, eyeInspect = session.page == Page.DEVICES && !rig.visible, recenterSerial = session.recenterSerial,
+            heat = if(dojo!=null).52f else if (track!=null) minOf(.92f,.22f+track.chain*.12f) else if (g?.isFrenzy == true) 1f else (.26f + .065f * (g?.grade ?: 0)).coerceAtMost(.96f),
+            sockets = gems?.code ?: -1,
+            materialMode = jeweling || session.workshop.editing || !playing && g?.phase == Phase.MATERIAL,
+            stoneRack = if(dojo!=null || session.lesson!=null)listOf(-1,-1,-1) else session.account.archive.mine.rack,
+            starBeat = session.lesson==null && session.page==Page.TABLE && g!=null && session.account.archive.spire.live(g) &&
+                session.account.archive.spire.run?.golden(g.strikes)==true,
+            heldMaterial = if(jeweling)session.gemHand else if (session.workshop.editing || playing) -1 else g?.held ?: -1,
             dragon = session.page == Page.TABLE && g?.phase == Phase.DRAGON, rune = if (g?.phase == Phase.DRAGON) g.rune else -1,
             dragonAwake = g?.dragonAwake == true, waitingForSeal = g?.waitingForSeal == true,
-            precisionOn = session.page == Page.TABLE && g?.phase == Phase.FORGE, spotT = g?.spotT ?: .5f,
+            precisionOn = !reading && (fitting || drill!=null || concert || entering || playing || session.page == Page.TABLE && g?.phase == Phase.FORGE && !g.outOfHits && (session.lesson==null || session.lesson?.step==KilnStep.STRIKE)),
+            spotT = if(drill!=null)drill.spot*.25f else if(track!=null)track.lane*.25f else g?.spotT ?: .5f,
             panelStrikeSerial = session.panelStrikeSerial, panelPrecise = session.panelPrecise,
-            assistedSwing = session.assistedSwing, forgedOre = g?.ore ?: -1,
-            frenzyLeft = g?.frenzyMs ?: 0, frenzySpan = g?.frenzyDurationMs ?: 4000,
-            bladeLook = g?.look, bladeStrikes = g?.strikes ?: 0,
-            hasWorkpiece = !viewing && trying == null && (g?.phase == Phase.FORGE || g?.phase == Phase.RELICS),
+            trialLane = if(playing || entering || concert) session.panelLane else -1,
+            assistedSwing = !rig.enabled && dojo==null && (concert || entering || session.lesson!=null || session.assistedSwing), allowRaySwing=!rig.enabled && dojo==null && (concert || session.assistedSwing),
+            ship=if(session.page==Page.TABLE)g?.shipMotion else null,
+            artLight=when{
+                g==null || session.page!=Page.TABLE || g.phase!=Phase.FORGE || g.verse.art==null->0
+                g.verseBlock==null->1
+                g.verse.left>0->2
+                else->0
+            },
+            moon=if(session.lesson==null && session.rabbitEnabled && session.page==Page.TABLE && focused && !session.workshop.editing)
+                MoonCue.from(g,session.account.archive.tales,session.rabbitColor) else null,
+            wishCount=if(session.page==Page.TABLE && g?.wish?.active==true &&
+                g.phase in listOf(Phase.MATERIAL,Phase.FORGE,Phase.RELICS,Phase.DUSK))g.wish.light else -1,
+            forgedOre = if(fitting || dojo!=null)0 else if(etch!=null)PrismRoute.world(etch.key) else if(track!=null)track.chart.ordinal%3 else g?.ore ?: -1,
+            frenzyLeft = if (playing || concert) 0 else g?.frenzyMs ?: 0, frenzySpan = g?.frenzyDurationMs ?: 4000,
+            bladeLook = if(fitting)sampleSteel else dojo?.setup?.look ?: if(jeweling && !session.jewelLive)sample else demo ?: inlay ?: track?.chart?.keepsake ?: g?.look, bladeStrikes = if(fitting || dojo!=null || jeweling || playing || entering || concert)6 else g?.strikes ?: 0,
+            hasWorkpiece = fitting || dojo!=null || jeweling || concert || playing || entering || (!viewing && trying == null && (g?.phase == Phase.FORGE || g?.phase == Phase.RELICS)),
             previewHammer = trying?.takeIf { it.slot == SkinSlot.HAMMER }?.variant ?: -1,
-            cleanShot = session.cleanShot && focused && (viewing || trying != null),
+            cleanShot = session.cleanShot && focused && (viewing || trying != null || session.page==Page.VISTAS),
             reducedEffects = session.reducedEffects, haptics = session.haptics,
-            inspected = if (viewing) shelf.items.getOrNull(shelf.focus)?.look else null, viewAngle = session.viewAngle,
-            temper = g?.temper ?: Temper.NONE, chain = g?.chain ?: 0, ward = g?.ward == true,
+            trilogy=lineup,caseStars=if(setDisplay)cases.hall.rating(setItems) else 0,
+            inspected = if (viewing && !trio) shelf.items.getOrNull(shelf.focus)?.look else null, viewAngle = session.viewAngle,
+            temper = if (playing) Temper.NONE else g?.temper ?: Temper.NONE,
+            chain = dojo?.run?.chain ?: track?.chain ?: g?.chain ?: 0, ward = !playing && g?.ward == true,
             displaySwords = exhibited, displayFocus = shelf.focus,
-            workshopSkins = mountedSkins, immersive = session.immersive,
-            gazeDwellPercent = g?.gazeDwellPercent ?: 100, gazeRadiusScale = g?.gazeRadiusScale ?: 1f
+            workshopSkins = mountedSkins, immersive = !fitting && (session.immersive || survey>=0), vista=if(fitting)WorkshopVista.MR else vista,
+            survey=survey,marineFocus=if(survey>=0)session.reef.focus else -1,
+            gazeDwellPercent = if(playing)100 else g?.gazeDwellPercent ?: 100,
+            gazeRadiusScale = if(playing)1f else g?.gazeRadiusScale ?: 1f
         ),
         workshop = session.workshop,
-        tablePage = viewing || trying != null || (session.page == Page.TABLE && g?.phase in listOf(Phase.FORGE,Phase.MATERIAL,Phase.DRAGON)),
+        rig=rig,
+        sparkGame=session.sparks,
+        seaGuide=session.reef,
+        tablePage = fitting || dojo!=null || garden!=null || circuit!=null || rail!=null || jeweling || survey>=0 || concert || shelter || catching || (etch?.locked==false) || playing || viewing || trying != null || (session.page == Page.TABLE && g?.council==false && g.phase in listOf(Phase.FORGE,Phase.MATERIAL,Phase.DRAGON)),
         menuKey = session.page.ordinal * 32 + (if (trying != null) 31 else if(session.page==Page.TABLE) g?.phase?.ordinal ?: 0 else 0),
         menuDistance = session.menuDistance,
         ledger = { WorkshopBoardSample(g,session.workshop.editing) },
+        trialReadout = { PicoTheme { if(fitting)RigSign(rig) else if(dojo!=null)DojoSign(session) else StarReadout(session) } },
         onRecall = session::editWorkshop, onMix = session::updateMix, onRoomRelocated = session::pause,
-        onAction = session::action, onFocus = session::focus, onGrab = session::grab, onPlace = session::place,
-        onDrop = session::drop, onEyeReport = session::tracking, onStrike = session::strike, onSpotLock = session::lockSpot
+        onAction = session::action, onFocus = session::focus, onGrab = session::grab, onPlace = session::place, onSocket = session::putGem, onRail=session::railMove,onCircuit=session::circuitMove,onGarden=session.garden::tap,
+        onMoon={id,n->if(session.lesson==null && session.game?.let{it.lantern.id==id && it.strikes==n}==true)session.takeLight()},
+        onDrop = session::drop, onEyeReport = session::tracking, onStrike = session::strike, onDrill=session::readHammer, onSpotLock = session::lockSpot
     ) { PicoTheme { ForgePanel(session, shelf) } }
 }
 
 @Composable
-private fun CopyLine(text: String, heading: Boolean = false, accent: Boolean = false) {
-    Text(text, style = if (heading) PicoTheme.typography.titleMedium.copy(fontSize = 31.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold)
-        else PicoTheme.typography.bodyMedium.copy(fontSize = 19.sp, lineHeight = 28.sp),
-        color = if (accent) ForgeSwatch.MenuGold.color else if (heading) ForgeSwatch.MenuCream.color else ForgeSwatch.MenuMuted.color)
-}
-
-@Composable
-private fun Action(label: String, primary: Boolean = false, onClick: () -> Unit) {
-    Button(onClick = onClick, colors = ButtonDefaults.buttonColors(
-        containerColor = if (primary) ForgeSwatch.MenuGold.color else ForgeSwatch.MenuButton.color,
-        contentColor = if (primary) ForgeSwatch.MenuDark.color else ForgeSwatch.MenuCream.color)) { Text(label) }
-}
-
-@Composable
 private fun ForgePanel(s: ForgeSession, shelf: SwordShelf) {
-    // A physical instrument attached to the Mixed Stage has its own opaque face for room-independent contrast.
-    val shape = RoundedCornerShape(26.dp)
-    Box(Modifier.fillMaxSize().clip(shape).background(ForgeSwatch.MenuCharcoal.color)) {
-        if (s.page == Page.HOME) {
-            Image(painterResource(R.drawable.ember_cover), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
-                listOf(ForgeSwatch.MenuDark.color.copy(alpha = .98f), ForgeSwatch.MenuDark.color.copy(alpha = .81f), Color.Transparent))))
-            Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.SpaceBetween) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("余烬工坊", color = ForgeSwatch.MenuCream.color, style = PicoTheme.typography.displayMedium.copy(
-                        fontSize = 47.sp, lineHeight = 57.sp, fontWeight = FontWeight.Bold))
-                    Column(Modifier.weight(1f)) {
-                        CopyLine("${s.account.guild.title}   ·   ${compactPoints(s.account.coins)} 金币", accent = true)
-                        if (s.record.signum() > 0) CopyLine("最高剑值  ${compactPoints(s.record)}")
-                    }
-                    Action("锤子皮肤商店", true, s::openHammerShop)
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CopyLine("契约存档")
-                    s.slots.forEachIndexed { slot, save ->
-                        Action(slotLabel(slot, save), s.activeSlot == slot) { s.switchSlot(slot) }
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (s.canContinue) Action("继续契约", true, s::resume)
-                        Action("三日短约", !s.canContinue) { s.start(3) }
-                        Action("七夜巡炉") { s.start(7) }
-                        Action("二十四日长约") { s.start(24) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Action("藏剑架") { s.details(Page.COLLECTION) }
-                        Action("遗物传承 · ${s.account.selectedRelics.sum()}/5") { s.details(Page.INHERIT) }
-                        Action("工会 · ${s.account.guild.stamps} 枚印章") { s.details(Page.GUILD) }
-                        Action("成就册") { s.details(Page.ACHIEVEMENTS) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Action("布置工坊", onClick = s::editWorkshop)
-                        Action(if(s.eyeEnabled)"检查眼动" else "启用眼动") {
-                            s.details(Page.DEVICES)
-                            if(!s.eyeEnabled)s.toggleEye()
-                        }
-                        Action("操作指南") { s.details(Page.GUIDE) }
-                        Action("设备与定位") { s.details(Page.DEVICES) }
-                    }
-                }
-            }
+    KilnPanel {
+        GuideHost(s) { ForgeContents(s,shelf) }
+    }
+}
+
+@Composable
+private fun ForgeContents(s:ForgeSession,shelf:SwordShelf){
+        val practice=s.lesson
+        if(s.page==Page.DOJO){
+            DojoPanel(s)
+        }else if (practice!=null) {
+            KilnLessonPanel(s,practice)
+        } else if (s.page == Page.HOME) {
+            WorkshopHome(s)
+        } else if(s.page==Page.SPIRE){
+            SpirePanel(s)
+        } else if(s.page==Page.MINE){
+            MinePanel(s)
+        } else if(s.page==Page.MARKET){
+            MarketPanel(s)
+        } else if(s.page==Page.TALES){
+            TalePanel(s)
+        } else if(s.page==Page.RELAY){
+            RelayPanel(s)
+        } else if(s.page==Page.GARDEN){
+            GardenPanel(s)
+        } else if(s.page==Page.STANZA){
+            VersePanel(s)
+        } else if(s.page==Page.CIRCUIT){
+            CircuitPanel(s)
+        } else if(s.page==Page.RAIL){
+            RailwayPanel(s)
+        } else if(s.page==Page.SEASONS){
+            SeasonsPanel(s)
+        } else if(s.page==Page.JEWELS){
+            JewelPanel(s)
+        } else if(s.page==Page.KIT){
+            TravelKitPanel(s)
+        } else if(s.page==Page.GALA){
+            GalaLobby(s)
+        } else if(s.page==Page.HAND && s.game!=null){
+            GalaHand(s,s.game!!)
+        } else if(s.page==Page.TABLE && s.game?.pickingCard==true){
+            GalaDraft(s,s.game!!)
+        } else if(s.page==Page.TABLE && s.game?.tournament==true && s.game?.phase in listOf(Phase.WON,Phase.LOST)){
+            GalaEnding(s,s.game!!)
+        } else if(s.page==Page.REEF){
+            ReefPanel(s)
+        } else if(s.page==Page.CONCERT) {
+            TidePanel(s)
+        } else if (s.page == Page.ARTS) {
+            HammerArtPanel(s,s::back)
+        } else if (s.page == Page.SKY) {
+            SkyDock(s)
+        } else if (s.page == Page.TABLE && s.game?.airborne==true && s.game?.inHarbor==true) {
+            SkyChoice(s,s.game!!)
+        } else if (s.page == Page.TABLE && s.game?.airborne==true && s.game?.phase in listOf(Phase.LOST,Phase.WON)) {
+            SkyEnding(s,s.game!!)
+        } else if (s.page == Page.BOOK) {
+            RelicPanel(s)
+        } else if (s.page == Page.WISHES) {
+            LanternPanel(s)
+        } else if (s.page == Page.CAREER) {
+            CareerPanel(s)
+        } else if (s.page == Page.OATH) {
+            OathPanel(s)
+        } else if (s.page == Page.EXPEDITION) {
+            VentureLobby(s)
+        } else if (s.page == Page.PATH) {
+            PathPanel(s)
+        } else if (s.page == Page.TABLE && s.game?.council==true) {
+            CouncilPanel(s,s.game!!)
+        } else if (s.page == Page.TRACKS) {
+            StarLobby(s)
+        } else if (s.page == Page.TRIAL) {
+            StarPerformance(s)
+        } else if (s.page == Page.RECAP) {
+            StarRecap(s)
+        } else if (s.page == Page.JOURNAL) {
+            ForgeJournal(s)
+        } else if (s.page == Page.LETTERS) {
+            TravelerPanel(s)
+        } else if (s.page == Page.SPIRITS) {
+            SpiritHouse(s)
+        } else if (s.page == Page.CATCH) {
+            CatchPanel(s)
+        } else if (s.page == Page.PRISM) {
+            PrismLobby(s)
+        } else if (s.page == Page.ETCHING) {
+            PrismTable(s)
+        } else if (s.page == Page.VISTAS) {
+            VistaPanel(s)
         } else if (s.page == Page.WORKSHOP) {
             WorkshopEditorPanel(s)
         } else if (s.page == Page.SHOP) {
             ShopPanel(s)
+        } else if (s.page == Page.TOUR) {
+            TourPanel(s)
+        } else if (s.page==Page.CABINET || s.page==Page.SET_VIEW){
+            CabinetPanel(s)
+        } else if (s.page == Page.TRIO) {
+            ExhibitPanel(s)
         } else if (s.page == Page.COLLECTION) {
             CollectionPanel(s, shelf)
         } else if (s.page == Page.SHOWCASE) {
@@ -193,104 +353,11 @@ private fun ForgePanel(s: ForgeSession, shelf: SwordShelf) {
         } else if (s.page == Page.ACHIEVEMENTS) {
             AchievementPanel(s)
         } else if (s.page == Page.TABLE && s.game != null) {
-            Box(Modifier.fillMaxSize().padding(24.dp)) { ForgeTablePanel(s, s.game!!) }
-        } else {
-            Column(Modifier.fillMaxSize().padding(25.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                when (s.page) {
-                    Page.DEVICES -> {
-                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
-                            horizontalArrangement=Arrangement.SpaceBetween) {
-                            CopyLine("设备与定位",true)
-                            Action(s.menuDistanceLabel,onClick=s::cycleMenuDistance)
-                        }
-                        EyeDeviceReadout(s)
-                        CopyLine(s.workshop.roomStatus)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Action(if (s.eyeEnabled) "关闭眼动" else if (s.wantsEye) "请求眼动权限" else "启用眼动", !s.eyeEnabled, s::toggleEye)
-                            Action(if (s.assistedSwing) "辅助落锤 · 开" else "辅助落锤 · 关", onClick = s::toggleAssistedSwing)
-                            Action(if (s.haptics) "手柄振动 · 开" else "手柄振动 · 关", onClick = s::toggleHaptics)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Action(if (s.sound) "音效 · 开" else "音效 · 关", onClick = s::toggleSound)
-                            Action(if (s.music) "配乐 · 开" else "配乐 · 关", onClick = s::toggleMusic)
-                            Action(if (s.reducedEffects) "特效 · 柔和" else "特效 · 炫彩", onClick = s::toggleEffects)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Action(if (s.immersive) "切回 MR 透视" else "进入沉浸工坊", onClick = s::toggleImmersive)
-                            Action("整坊移到面前", onClick = s::recenter)
-                            if (s.workshop.reference != null) Action("找回房间", onClick = s.workshop::restore)
-                            Action("返回", onClick = s::back)
-                        }
-                    }
-                    Page.GUIDE -> {
-                        CopyLine("操作指南", true)
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CopyLine("取料　手柄或裸手可以指向矿石。开启眼动后，看稳一块矿石，等青色注视环合拢，再握住手柄握键或用拇指与食指捏合，移至铁砧松开。")
-                            CopyLine("落锤　上砧时是一块未成形的剑胚。把手中短锤抬起约十厘米，用银色锤面敲下。第一锤打出剑型，继续锻打会逐步显出刃面、纹饰和装具。")
-                            CopyLine("精准　锤面直接敲中光环，或看稳光环后敲中剑身，都能获得精准加成。")
-                            CopyLine("换手　用另一只手握住握键或持续捏合约半秒，锤柄会交到那只手。")
-                            CopyLine("坐姿远距　可在设备页打开「辅助落锤」，再指向铁砧扣扳机或捏合，让辅助锤落下。")
-                            CopyLine("火候　取矿前可调文火、平锻或烈火。七夜巡炉每天更换炉况，长约从第四天起加入轮换。每天第一把剑上砧前可以接加急单。")
-                            CopyLine("连击　连续精准每两锤提高大成功机会，每三锤额外蓄能。平时耗费四格可淬印一次，潮汐挡一次损伤或损毁，赤日提高剑值但增添损伤风险。")
-                            CopyLine("遗物共鸣　同时拥有一对遗物，会自动激活额外效果。选遗物时会提示本次可激活的组合，在遗物册里能查到全部搭配。")
-                            CopyLine("营业　进贡计入每日目标，整把出售换金币，换遗物为本局增加能力，收藏会留下剑名、外观和锻造记录。可在藏剑架放大鉴赏，置顶六把。")
-                            CopyLine("金币　卖剑可得全部剑值，灯市另有加价。敲钟时超额部分按 70% 兑换金币，极光日按 85% 结算。点锤子商店可购买装备。")
-                            CopyLine("工会　按日完贡、交付加急单各得一枚印章，击败守印巨龙再得三枚。研习的技艺从下一份新契约生效，三个存档共享。")
-                            CopyLine("传承　主菜单或暂停页可挑选最多五层已获得的遗物，下份契约开炉时带入。")
-                            CopyLine("入神　满十格后下一锤开启保护。保护期间剑不会损伤或碎裂。每日委托可以和进贡一起完成。", accent = true)
-                            CopyLine("高价剑　升值跨过当日贡额的 8 倍后，超出部分按四分之一计；跨过 64 倍后按十六分之一计。已经积累的剑值保留。")
-                            CopyLine("长约后期　第七日起目标逐日提高。入神中高价剑的涨幅会逐日收紧，反复入神的收益也会逐渐递减。锻造面板会显示下一锤的预期剑值。")
-                            CopyLine("布置　抓住家具的发光把手，移动、转腕、松开。双手同时长捏或双手柄同时握紧 1.5 秒，可把布置面板叫到面前。")
-                        }
-                        Action("返回", onClick = s::back)
-                    }
-                    Page.BOOK -> {
-                        val run = s.game
-                        val active = RelicBond.entries.filter { run != null && it.active(run) }
-                        CopyLine("遗物册    ·    共鸣 ${active.size} / ${RelicBond.entries.size}", true)
-                        val relics = Relic.entries.filter { (s.game?.count(it) ?: 0) > 0 }
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            if (relics.isEmpty()) CopyLine("开炉时可挑选第一件遗物。")
-                            active.forEach { CopyLine("已共鸣 · ${it.title}    ${it.effect}", accent = true) }
-                            relics.forEach { CopyLine("${it.title} ×${s.game?.count(it)}　${it.text}") }
-                            s.game?.tickets?.takeIf { it.sum() > 0 }?.let { CopyLine("幽商签　维持 +${it[0]}　成功 +${it[1]}　大成功 +${it[2]}", accent = true) }
-                            if (active.size < RelicBond.entries.size) CopyLine("尚未共鸣", accent = true)
-                            RelicBond.entries.filterNot { it in active }.forEach {
-                                CopyLine("${it.title}   ·   ${it.a.title}和${it.b.title}　${it.effect}")
-                            }
-                        }
-                        Action("返回", onClick = s::back)
-                    }
-                    Page.REPLACE -> {
-                        CopyLine("重新签约？", true)
-                        CopyLine("新契约会替换存档 ${s.activeSlot + 1} 第 ${s.game?.day} 日的进度，金币、藏剑与外观会保留。")
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Action("保留存档", true, s::back); Action("开始新契约", onClick = s::confirmStart)
-                        }
-                    }
-                    else -> {
-                        CopyLine("炉火暂歇", true)
-                        CopyLine("第 ${s.game?.day} 日　·　进度已保存", accent = true)
-                        CopyLine(s.workshop.roomStatus)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Action("继续", true, s::resume); Action("遗物册") { s.details(Page.BOOK) }
-                            Action("工会研习") { s.details(Page.GUILD) }
-                            Action("设备与定位") { s.details(Page.DEVICES) }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Action("锤子皮肤商店", true, s::openHammerShop)
-                            Action("藏剑架") { s.details(Page.COLLECTION) }
-                            Action("遗物传承") { s.details(Page.INHERIT) }
-                            Action("成就册") { s.details(Page.ACHIEVEMENTS) }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Action("布置工坊", onClick = s::editWorkshop)
-                            Action("操作指南") { s.details(Page.GUIDE) }; Action("回主菜单", onClick = s::home)
-                        }
-                    }
-                }
-            }
+            Box(Modifier.fillMaxSize().padding(horizontal=20.dp,vertical=13.dp)) { ForgeTablePanel(s, s.game!!) }
+        } else when(s.page) {
+            Page.DEVICES->DeviceSheet(s)
+            Page.GUIDE->KilnGuide(s)
+            Page.REPLACE->ReplaceSheet(s)
+            else->RestSheet(s)
         }
-    }
 }

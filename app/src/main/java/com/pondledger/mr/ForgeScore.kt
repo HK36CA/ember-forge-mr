@@ -11,7 +11,7 @@ import java.io.Closeable
 import kotlin.math.abs
 import kotlin.math.min
 
-/** Two streaming arrangements. Only a transition needs both decoders playing at once. */
+/** Lazy streaming. The trial has an ambient bed and independent beat-aligned notes. */
 internal class ForgeScore(context: Context) : Closeable {
     private val handler = Handler(Looper.getMainLooper())
     private val resources = context.applicationContext.resources
@@ -21,6 +21,8 @@ internal class ForgeScore(context: Context) : Closeable {
         .build()
     private val calm = Part(R.raw.ember_score)
     private val surge = Part(R.raw.ember_climax)
+    private val chart = Part(R.raw.star_observatory)
+    private var stars = false
     private var active = false
     private var intense = false
     private var closed = false
@@ -97,13 +99,16 @@ internal class ForgeScore(context: Context) : Closeable {
     }
 
     /** Called on focus, scene or settings changes. Never schedule work on every game frame. */
-    fun update(playing: Boolean, peak: Boolean) = onMain {
-        if (closed || (active == playing && intense == peak)) return@onMain
+    fun update(playing: Boolean, peak: Boolean, trial: Boolean) = onMain {
+        if (closed || (active == playing && intense == peak && stars == trial)) return@onMain
         active = playing
         intense = peak
+        stars = trial
         if (active) {
-            calm.prepare()
-            surge.prepare()
+            if (stars) chart.prepare() else {
+                calm.prepare()
+                surge.prepare()
+            }
         }
         previous = SystemClock.uptimeMillis()
         mix()
@@ -115,11 +120,13 @@ internal class ForgeScore(context: Context) : Closeable {
         val now = SystemClock.uptimeMillis()
         val elapsed = (now - previous).coerceIn(1, 70)
         previous = now
-        val high = intense && surge.ready
+        val ambient = stars && chart.ready
+        val high = !ambient && intense && surge.ready
         val step = if (active) min(1f, elapsed / if (high) 680f else 1550f) else 1f
-        val movingCalm = calm.moveTo(if (active && !high) .32f else 0f, step)
+        val movingCalm = calm.moveTo(if (active && !high && !ambient) .32f else 0f, step)
         val movingSurge = surge.moveTo(if (active && high) .42f else 0f, step)
-        if (movingCalm || movingSurge) handler.postDelayed(fade, 24L)
+        val movingChart = chart.moveTo(if (active && ambient) .43f else 0f, step)
+        if (movingCalm || movingSurge || movingChart) handler.postDelayed(fade, 24L)
     }
 
     private fun onMain(action: () -> Unit) {
@@ -131,5 +138,6 @@ internal class ForgeScore(context: Context) : Closeable {
         handler.removeCallbacks(fade)
         calm.release()
         surge.release()
+        chart.release()
     }
 }

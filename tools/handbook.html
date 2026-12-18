@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小焰学堂 · 余烬工坊 MR @v@</title>
+<style>
+*{box-sizing:border-box}body{--gold:#ffce72;--aqua:#77ede4;--ice:#98afba;--ink:#0c1821;--brd:#29404c;--cream:#fff5e1;margin:0;color:var(--cream);font:16px/1.64 system-ui,"Microsoft YaHei",sans-serif;background:radial-gradient(ellipse at 70% 10%,#153845,transparent 55%),#09151f;min-height:100vh}
+button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{border:0;background:none;padding:0}button,a,select,input{-webkit-tap-highlight-color:transparent}
+button:hover,a:hover{filter:brightness(1.2);color:white}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--aqua);outline-offset:2px}
+a{display:block;text-decoration:none;color:inherit}strong,b{font-weight:680}h1,h2,h3,p{margin:0}header{padding:24px 0;display:flex;align-items:center;justify-content:space-between;gap:12px}body>header,main{width:min(1190px,93vw);margin:auto}.em{color:var(--aqua)}.gold{color:var(--gold)}.quiet,small{color:var(--ice)}.brand{display:flex;align-items:center;gap:14px}.brand em{font-style:normal;color:var(--gold);font-size:14px;letter-spacing:1px}.brand b{font-size:23px}
+header .art{width:58px;border-radius:50%;box-shadow:0 0 0 2px #fcbe6199}.art{aspect-ratio:1;background-position:var(--px) var(--py);background-size:300% 200%}
+.art.dojo{background-image:url('@dojo@');background-position:center;background-size:cover}.lesson{background-image:url('@lesson@')}.advanced{background-image:url('@advanced@')}.places{background-image:url('@places@');background-size:200% 300%}
+#cover svg,#cover .pair,#cover .align,#cover .hits{display:none}
+#cover.rig{display:grid;place-items:center;mask-image:none;background:radial-gradient(circle at center,#164550,transparent 72%)}
+#cover.rig svg,#cover.rig.mount .pair,#cover.rig.aim .align,#cover.rig.try .hits{display:block}
+#cover.rig svg{width:94%;color:var(--aqua);fill:currentColor;font-size:20px;font-weight:650;text-anchor:middle}
+main{display:grid;grid-template-columns:300px minmax(0,1fr);gap:34px;padding:4px 0 40px}
+aside{min-width:0;position:sticky;top:14px;align-self:start;max-height:calc(100vh - 40px);display:flex;flex-direction:column}
+input,select{width:100%;min-height:49px;background:#122a37;border:1px solid #375260;border-radius:12px;padding:10px 15px}select{margin-top:9px}input::placeholder{color:var(--ice)}
+aside>div{display:flex;align-items:center;justify-content:space-between;padding:13px 3px;font-size:14px;color:var(--ice)}nav{overflow-y:auto;scrollbar-width:thin;scrollbar-color:#416575 transparent}nav a{display:flex;align-items:center;gap:9px;padding:11px 13px;font-size:16px;border-radius:10px;color:#d5e2e8}nav a:hover{background:#18333f}nav a span{font-size:13px;color:var(--ice);min-width:21px}nav a[aria-current]{background:#264655;color:var(--gold);box-shadow:inset 3px 0 var(--gold)}nav a i{margin-left:auto;font-style:normal;color:var(--aqua)}nav p{padding:12px}
+.hero{display:flex;align-items:center;gap:32px;min-height:252px;border:1px solid #375364;border-radius:28px;overflow:hidden;position:relative;background:#122836}.hero .art{width:37%;flex-shrink:0;align-self:stretch;mask-image:linear-gradient(to right,black 78%,transparent)}.hero .intro{padding:22px 24px 22px 0;min-width:0}.hero h1{line-height:1.23;font-size:clamp(27px,3vw,43px);letter-spacing:.03em;margin:.4em 0}.hero p{font-size:17px}.meta{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.meta small{letter-spacing:.05em}.tag{color:#f9d289;font-size:14px;background:#533e28;padding:4px 12px;border-radius:30px}.path{color:#accad8}
+#steps{margin:24px 0}.step{display:grid;grid-template-columns:48px auto;gap:18px;align-items:start;padding:16px 0 20px;border-bottom:1px solid var(--brd)}.step:first-child{padding-top:4px}.step b{color:var(--aqua);font-size:16px;letter-spacing:.12em;line-height:1.2}.step p{font-size:19px;line-height:1.73;margin-top:4px}.step strong{width:44px;height:44px;display:grid;place-items:center;border-radius:14px;background:#193a45;color:var(--aqua);font:600 21px/1 system-ui}.step:last-child b{color:var(--gold)}.step:last-child strong{color:var(--gold);background:#443928}
+.actions{display:flex;gap:16px;flex-wrap:wrap;margin:16px 0 28px}button.pill,.actions a{padding:11px 19px;border:1px solid var(--brd);border-radius:28px;background:#18323f;line-height:1.5;font-weight:650;text-align:center}.actions .primary{background:var(--gold);color:#291905;border:1px solid #ffce72}.actions a{flex:1}.actions a:empty{display:none}.courseHead{display:flex;align-items:baseline;gap:16px;padding-bottom:12px}.courseHead h2{font-size:21px}.courses{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}.courses a{color:#d6e7eb;background:#102934;border-radius:16px;overflow:hidden;text-align:center}.courses a[aria-current]{box-shadow:0 0 0 2px var(--gold);color:var(--gold)}.courses b{display:block;padding:8px 3px;font-size:15px}.foot{font-size:14px;color:var(--ice);margin:24px 0}#indexToggle{display:none}
+@media(max-width:920px){main{grid-template-columns:230px minmax(0,1fr);gap:22px}.hero{gap:16px;min-height:212px}.actions{gap:8px}.actions a,button.pill{padding-inline:11px}.step p{font-size:17px}.courses{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:740px){body>header,main{width:91vw}header{padding:18px 0}.brand{gap:9px}.brand b{font-size:19px}.brand em{display:none}.brand .art{width:41px}header .quiet{display:none}main{display:block}aside{position:static;height:auto;max-height:none;margin-bottom:14px}nav{max-height:51vh}#indexToggle{display:block}aside:not(.show) div,aside:not(.show) nav,aside:not(.show) select{display:none}.hero{min-height:160px;border-radius:19px;gap:10px}.hero .art{width:38%;align-self:center;aspect-ratio:1;mask-image:linear-gradient(to right,black 75%,transparent)}.hero .intro{padding:16px 12px 16px 0}.meta{gap:6px}.meta small{font-size:11px}.tag{font-size:12px;padding:3px 8px}.hero h1{font-size:25px}.hero p{font-size:14px}.step{grid-template-columns:36px auto;gap:12px}.step strong{width:36px;height:36px;border-radius:12px;font-size:17px}.actions{font-size:15px}.actions a{min-width:40%}.actions button{width:100%;order:3}.courses{gap:11px}.courseHead{justify-content:space-between;gap:5px}.courseHead small{font-size:12px}.courseHead h2{font-size:18px}}
+@media(max-width:560px){
+ .hero:has(#cover.rig){flex-direction:column-reverse;align-items:stretch;gap:0}
+ .hero:has(#cover.rig) .intro{padding:16px 18px 0}
+ .hero #cover.rig{width:min(100%,225px);aspect-ratio:auto;padding-bottom:8px}
+}
+</style>
+<header><a href="#welcome" class="brand"><div class="art lesson" style="--px:0%;--py:0%"></div><b>小焰学堂</b><em>余烬工坊 MR　@v@</em></a>
+<span class="quiet" id="overall"></span><button class="pill" id="indexToggle" aria-controls="topics" aria-expanded="false">全部目录</button></header>
+<main><aside id="drawer"><input type="search" id="query" placeholder="查功能、操作或材料" aria-label="搜索全部指引" autocomplete="off"><select id="sections" aria-label="指引分类"></select><div><span id="count"></span><button id="clear" class="em">显示全部</button></div><nav id="topics" aria-label="目录"></nav></aside>
+<article id="topic"><section class="hero"><div id="cover">
+<svg viewBox="0 0 280 270" aria-hidden="true">
+ <defs>
+  <linearGradient id="brass" x2="0" y2="1"><stop stop-color="#ffe39d"/><stop offset=".56" stop-color="#dfa548"/><stop offset="1" stop-color="#a65924"/></linearGradient>
+  <g id="mallet" stroke-linejoin="round" stroke-width="2">
+   <rect x="-3" y="-8" width="180" height="16" rx="5" fill="#58323a" stroke="#e69a55"/>
+   <path d="M3-6H109V6H3Z" fill="#ae4634"/>
+   <path d="M8-6L14 6M22-6L28 6M36-6L42 6M50-6L56 6M64-6L70 6M78-6L84 6M92-6L98 6" stroke="#60262a"/>
+   <path d="M-2-11H5V11H-2ZM105-11H113V11H105ZM138-13H155V13H138Z" fill="url(#brass)"/>
+   <path d="M149-34H205L200-22V23L205 35H149L154 23V-22Z" fill="#153958" stroke="#fdc568"/>
+   <path d="M149-33H205V-24H149ZM149 25H205V35H149Z" fill="url(#brass)"/>
+   <path d="M158-16L177-6L196-16L177 14Z" fill="#54b7c1"/>
+  </g>
+  <g id="sensor" stroke="currentColor" stroke-width="2">
+   <circle r="23" fill="#77ede426"/><circle r="15" fill="#092434"/><circle r="7"/>
+  </g>
+ </defs>
+ <g class="pair">
+  <use href="#mallet" x="39" y="53"/><use href="#sensor" x="93" y="53"/>
+  <text x="140" y="118">手部 · 跟随握柄</text>
+  <path d="M32 136H248" stroke="#598091" stroke-dasharray="4 5"/>
+  <use href="#mallet" x="39" y="187"/><use href="#sensor" x="216" y="187"/>
+  <text x="140" y="253">锤头 · 对齐锤面</text>
+ </g>
+ <g class="align">
+  <use href="#mallet" x="33" y="82"/>
+  <path d="M210 125V181M195 165L210 181L225 165" stroke="currentColor" stroke-width="6" fill="none"/>
+  <path d="M118 192H259M150 202H245" stroke="#ffce72" stroke-width="3"/>
+  <text x="140" y="245">锤面朝下 · 稳住 1 秒</text>
+ </g>
+ <g class="hits" transform="translate(140 111)">
+  <g stroke="currentColor" fill="none" opacity=".54"><circle r="98" stroke-width="6" stroke-dasharray="2 11"/><circle r="91"/><circle r="61"/><path d="M-98 0H98M0-98V98"/></g>
+  <circle r="30" fill="#ffce721f" stroke="#ffce72" stroke-width="2"/><circle r="15" fill="none" stroke="#ffce72"/><circle r="4" fill="#ffce72"/>
+  <circle cx="-49" cy="-13" r="5"/><circle cx="-56" cy="10" r="5"/><circle cx="-40" cy="3" r="5"/><circle cx="-40" cy="3" r="10" fill="none" stroke="#fff5e1" stroke-width="2"/>
+  <text y="136">示例 · 三锤偏左，向右调</text>
+ </g>
+</svg>
+</div><div class="intro"><div class="meta"><span class="tag" id="group"></span><small id="page"></small></div><h1 id="title"></h1><p class="path" id="path"></p></div></section>
+<div id="steps"></div>
+<div class="actions"><a id="prev"></a><button id="done" class="pill"></button><a id="next" class="primary"></a></div>
+<section><div class="courseHead"><h2>六堂实训</h2><small>进游戏后，点主页「小焰学堂」练习</small></div><div id="lessons" class="courses"></div></section>
+<p class="foot">余烬工坊 MR @v@ · 离线随身手册<br>本页只在当前浏览器记住阅读进度。课程、金币与契约进度以头显内的游戏为准。</p>
+</article></main>
+<script>
+const sections=@topics@;
+const $=id=>document.getElementById(id), nodes=sections.flatMap((group,g)=>group.notes.map(n=>({...n,g,group:group.name,tile:group.tile})));
+const cards={welcome:0,pick:1,place:2,strike:3,twin:3,swallowTools:3,swallowArt:3,precision:3,wind:3,kiteTools:3,kiteArt:3,offer:4,bell:5,temper:6,sell:7,market:7,exchange:8,relic:8,eyeRelic:8,collect:9,collection:9,tour:9,trio:9,heat:10,thunder:11};
+const slug='ember.smith.read.v1';let historyList=[],last='';
+try{historyList=JSON.parse(localStorage.getItem(slug)||'[]');last=localStorage.getItem(slug+'.last')||''}catch{}
+const read=new Set(historyList.filter(id=>nodes.some(t=>t.id===id)));
+function art(el,t){
+if(t.id==='tracker'||t.id.startsWith('tracker_')){
+ const view=t.id==='tracker_aim'?'aim':t.id==='tracker_offset'||t.id==='tracker_try'?'try':'mount';
+ el.className='art rig '+view;return
+}
+if(t.id==='dojo'||t.id.startsWith('dojo_')){el.className='art dojo';return}let tile=cards[t.id],name=tile==null?'places':tile>=6?'advanced':'lesson',col=name==='places'?2:3;
+tile=(tile??t.tile)%6;el.className='art '+name;el.style.setProperty('--px',(tile%col)*100/(col-1)+'%');el.style.setProperty('--py',Math.floor(tile/col)*100/(6/col-1)+'%')}
+let current;
+function node(tag,txt,container){let e=document.createElement(tag);e.textContent=txt;container.append(e);return e}
+function showDrawer(show){$('drawer').classList.toggle('show',show);$('indexToggle').textContent=show?'收起目录':'全部目录';$('indexToggle').setAttribute('aria-expanded',show)}
+function list(){
+ const raw=$('query').value.toLowerCase().trim(),keys=raw.split(/\s+/);
+ const matched=nodes.filter(t=>(raw || $('sections').value==='*' || t.g===Number($('sections').value)) && keys.every(k=>[t.title,t.group,t.path,...t.steps].join(' ').toLowerCase().includes(k)));
+ $('count').textContent=raw?'找到 '+matched.length+' 篇':matched.length+' 篇 · 已读 '+matched.filter(t=>read.has(t.id)).length;
+ $('overall').textContent=sections.length+' 个分类　 /　 已读 '+read.size+' · '+nodes.length+' 篇';
+ let menu=$('topics');menu.replaceChildren();
+ for(let t of matched){let a=node('a','',menu);a.href='#'+t.id;
+ node('span',String(nodes.indexOf(t)+1).padStart(2,'0'),a);node('b',t.title,a);if(t===current)a.setAttribute('aria-current','page');if(read.has(t.id))node('i','✓',a)}
+ if(!matched.length)node('p','没有找到这项指引。可以试试「锤」「眼动」或「金币」。',menu)
+}
+function route(){
+ const id=location.hash.slice(1)||last;const t=nodes.find(t=>t.id===id)||nodes[0];current=t;let index=nodes.indexOf(t);
+ try{localStorage.setItem(slug+'.last',t.id)}catch{}
+ $('title').textContent=t.title;$('path').textContent=t.path;$('group').textContent=t.group;
+ $('page').textContent=String(index+1).padStart(2,'0')+' / '+nodes.length;art($('cover'),t);
+ $('steps').replaceChildren();t.steps.forEach((s,i)=>{let r=node('div','',$('steps'));r.className='step';node('strong','0'+(i+1),r);let copy=node('div','',r);
+ node('b',['准备','操作','结果与提醒'][i],copy);node('p',s,copy)});
+ for(let [name,d] of [['prev',-1],['next',1]]){let to=nodes[index+d],el=$(name);el.textContent=to?(d<0?'‹　'+to.title:to.title+'　›'):'';if(to)el.href='#'+to.id;else el.removeAttribute('href')}
+ $('done').textContent=read.has(t.id)?'✓　已读':'标记已读';$('done').setAttribute('aria-pressed',read.has(t.id));
+ document.title=t.title+' · 小焰学堂';$('lessons').replaceChildren();
+ for(let [key,label] of [['pick','第一炉'],['temper','淬印'],['sell','出售'],['exchange','换遗物'],['collect','藏剑'],['heat','入神']]){
+ let a=node('a','',$('lessons'));a.href='#'+key;art(node('div','',a),nodes.find(n=>n.id===key));node('b',label,a);if(key===t.id)a.setAttribute('aria-current','page')}
+ if($('sections').value!=='*' && $('sections').value!==String(t.g))$('sections').value='*';
+ list();showDrawer(false);let focus=$('topics').querySelector('[aria-current]');if(focus)$('topics').scrollTop=focus.offsetTop-$('topics').clientHeight/2;
+ window.scrollTo(0,0)
+}
+$('sections').add(new Option('全部分类','*'));sections.forEach((p,i)=>$('sections').add(new Option(p.name,i)));
+$('done').onclick=()=>{let id=current.id;read.has(id)?read.delete(id):read.add(id);try{localStorage.setItem(slug,JSON.stringify([...read]))}catch{}
+ $('done').textContent=read.has(id)?'✓　已读':'标记已读';$('done').setAttribute('aria-pressed',read.has(id));list()};
+$('query').oninput=()=>{if($('query').value)$('sections').value='*';showDrawer(true);list()};$('query').onfocus=()=>showDrawer(true);
+$('query').onkeydown=e=>{if(e.key==='Enter')$('topics').querySelector('a')?.click()};
+$('sections').onchange=()=>{$('query').value='';list();$('topics').scrollTop=0};
+$('clear').onclick=()=>{$('query').value='';$('sections').value='*';list();$('topics').scrollTop=0};
+$('indexToggle').onclick=()=>showDrawer(!$('drawer').classList.contains('show'));
+$('topics').onclick=e=>{const link=e.target.closest('a');if(!link)return;e.preventDefault();showDrawer(false);$('query').value='';if(location.hash===link.hash)route();else location.hash=link.hash};
+window.onhashchange=route;route()
+</script></html>

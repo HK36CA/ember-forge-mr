@@ -94,6 +94,24 @@ class ForgeEconomySmoke {
         val fresh = ForgeGame.start(24,9,account.selectedRelics)
         assertEquals(5,fresh.relics.sum())
         val skin = ForgeSkin.catalog.first { it.slot==SkinSlot.HAMMER && it.variant==7 }
+        val hammers=ForgeSkin.catalog.filter { it.slot==SkinSlot.HAMMER }
+        assertEquals((0..86).toList(),hammers.map { it.variant })
+        assertEquals(3,(84..86).map{HammerCraft.colors(it).body}.distinct().size)
+        assertEquals(6,(78..83).map{HammerCraft.colors(it)}.distinct().size)
+        assertEquals(29,HammerArt.entries.map{it.family}.distinct().size)
+        assertEquals(6,(72..77).map{HammerCraft.colors(it)}.distinct().size)
+        val record=GalaBook().record(Division.COPPER,1,3).record(Division.COPPER,2,2)
+        val winner=account.copy(archive=account.archive.copy(gala=record)).claimGalaTools()
+        assertTrue(Judge.ANVIL.hammerId in winner.ownedSkins)
+        assertFalse(Judge.KITE.hammerId in winner.ownedSkins)
+        assertEquals(account.coins,winner.coins)
+        assertSame(winner,winner.buy(Judge.ANVIL.hammerId))
+        assertSame(winner,winner.claimGalaTools())
+        val forge=ForgeGame.start(3,67L).copy(phase=Phase.FORGE,chain=2)
+        assertTrue(forge.copy(hammerVariant=16).strikeLot(true).weights[4] > forge.strikeLot(true).weights[4])
+        assertEquals(forge.strikeLot(false),forge.copy(hammerVariant=16).strikeLot(false))
+        assertTrue(forge.copy(hammerVariant=11).frenzyDurationMs>forge.frenzyDurationMs)
+        assertTrue(forge.copy(hammerVariant=15).gazeRadiusScale>forge.gazeRadiusScale)
         assertEquals(account,account.equip(skin.id))
         val purchased = account.buy(skin.id)
         assertEquals(huge-skin.price,purchased.coins)
@@ -113,5 +131,24 @@ class ForgeEconomySmoke {
         assertEquals(skin, coordinated.equippedSkin(SkinSlot.HAMMER))
         assertSame(coordinated,coordinated.equipWorkshopSet(1))
         assertEquals(ForgeAccount(),ForgeAccount().equipWorkshopSet(1))
+    }
+
+    @Test fun swallowHammersCanBePurchasedAndEquippedBeforeTheVolumesAreFilled(){
+        val names=listOf("燕归·青羽","燕归·金鼓","燕归·夜翎")
+        val prices=listOf(4600,49000,468000)
+        for(i in 84..86){
+            val id="hammer-$i"
+            val price=prices[i-84].toBigInteger()
+            val coins=ForgeAccount(coins=price)
+            val short=coins.copy(coins=price-BigInteger.ONE)
+            assertSame(short,short.buy(id))
+            val bought=coins.buy(id).equip(id)
+            assertEquals(BigInteger.ZERO,bought.coins)
+            assertEquals(names[i-84],bought.equippedSkin(SkinSlot.HAMMER).title)
+            assertSame(bought,bought.buy(id))
+            val complete=bought.copy(archive=StarArchive(thunder=65535,swallow=65535)).claimJourneyTools()
+            assertEquals(bought.coins,complete.coins)
+            assertEquals(i,complete.equippedSkin(SkinSlot.HAMMER).variant)
+        }
     }
 }

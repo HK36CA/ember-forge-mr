@@ -1,13 +1,20 @@
 package com.pondledger.mr.content
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -17,6 +24,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.pondledger.mr.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.min
 
 private fun rgb(value: Int) = Color(red = (value ushr 16) and 255, green = (value ushr 8) and 255, blue = value and 255)
@@ -152,17 +161,7 @@ private class Stamp(val draw: DrawScope, look: ForgeAppearance) {
     fun equipment(slot: SkinSlot, variant: Int) {
         if(slot!=SkinSlot.HAMMER && variant!=0){workshopKit(slot,variant);return}
         when (slot) {
-            SkinSlot.HAMMER -> {
-                poly(shade,31,40,143,25,151,32,34,53,26,49)
-                for (x in 41..77 step 7) line(x,40-(x-41)/6,x+2,48-(x-41)/6,trim)
-                val head = when (variant % 3) {
-                    1 -> intArrayOf(129,15,144,6,166,11,181,49,167,58,148,50)
-                    2 -> intArrayOf(126,12,155,4,177,27,184,49,161,55,145,37)
-                    else -> intArrayOf(127,14,148,6,177,45,157,56)
-                }
-                poly(body,*head)
-                line(132,15,147,9,trim,4f); deviceMarks(146,27)
-            }
+            SkinSlot.HAMMER -> Unit // EquipmentPreview draws the mesh portrait.
             SkinSlot.TRAY -> {
                 poly(body,45,11,198,11,212,40,33,40); bar(33,40,179,9,shade)
                 for (i in 0..2) {
@@ -212,6 +211,7 @@ private class Stamp(val draw: DrawScope, look: ForgeAppearance) {
 /** Orthographic projection of the current workpiece, including its actual grooves and fittings. */
 private class BladePlate(private val stage: BladeStage, shape: Int, motif: Int) {
     private val blade = GallerySword.workpiece(stage, shape)
+    fun seat(i:Int)=blade.topPoint(-.179f+.063f*i).let{Offset(.235f-it.x,.094f+it.z)}
     val light = Path()
     val dark = Path()
 
@@ -281,7 +281,7 @@ internal fun BladePreview(look: BladeLook?, modifier: Modifier, stage: BladeStag
         else -> "${revealed.formName}，${stage.title}，${revealed.styleName}"
     }
     Canvas(modifier.semantics { contentDescription = title }) {
-        val scale = min(size.width / .573f, size.height / .188f)
+        val scale = min(size.width / .573f, size.height / if(shape==4 || shape>=8).224f else .202f)
         withTransform({
             translate((size.width - .573f * scale) * .5f, (size.height - .188f * scale) * .5f)
             scale(scale, scale, Offset.Zero)
@@ -296,17 +296,44 @@ internal fun BladePreview(look: BladeLook?, modifier: Modifier, stage: BladeStag
             for ((role, path) in plate.fittings) {
                 val finish = when (role) {
                     HIDE -> colors?.secondary
+                    FESTIVAL_ENAMEL -> colors?.body
                     TRIM -> colors?.trim
                     INK, GEM, ENGRAVING -> colors?.glow
                     else -> null
                 }
                 drawPath(path, if (finish == null) rgb(role) else lerp(rgb(role), rgb(finish), stage.dye))
             }
+            if(stage==BladeStage.FINISHED && revealed!=null && Gem.packed(revealed.inset)){
+                for(i in 0..4){
+                    val center=plate.seat(i)
+                    drawCircle(rgb(0xFFCE59),.014f,center)
+                    drawCircle(rgb(0x271731),.012f,center)
+                    gemGlyph(Gem.at(revealed.inset,i) ?:continue,center,.011f)
+                }
+            }
         }
     }
 }
 
+// Two pages of hammer thumbnails. The three mesh portraits on the same page can render in parallel.
+private val portraits = android.util.LruCache<Int,ImageBitmap>(6)
+
 @Composable
 internal fun EquipmentPreview(slot: SkinSlot, finish: ForgeAppearance, variant: Int, modifier: Modifier) {
+    if (slot==SkinSlot.HAMMER) {
+        key(variant) {
+            val portrait by produceState<ImageBitmap?>(portraits.get(variant)) {
+                if (value == null) {
+                    val rendered = withContext(Dispatchers.Default) { hammerPortrait(variant).asImageBitmap() }
+                    portraits.put(variant,rendered)
+                    value = rendered
+                }
+            }
+            val ready = portrait
+            if (ready == null) Spacer(modifier)
+            else Image(ready,HammerCraft[variant].title,modifier)
+        }
+        return
+    }
     Canvas(modifier.semantics { contentDescription = "当前商品外形与配色" }) { Stamp(this, finish).equipment(slot, variant) }
 }
