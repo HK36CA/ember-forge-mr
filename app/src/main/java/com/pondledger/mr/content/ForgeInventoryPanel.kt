@@ -295,6 +295,7 @@ internal fun AchievementPanel(s: ForgeSession) {
                             ForgeAchievement.EYES -> "本契约 ${s.game?.eyesOnSteel ?: 0}/20"
                             ForgeAchievement.CHAIN -> "最长 ${s.game?.longestChain ?: 0}/5"
                             ForgeAchievement.CABINET -> "已置顶 ${s.account.collection.count { it.favorite }}/6"
+                            ForgeAchievement.SEAL_ALBUM -> "单剑最多 ${s.account.collection.maxOfOrNull { it.seals.count } ?: 0}/27"
                             ForgeAchievement.SCHOLAR -> "最高 ${s.account.guild.ranks.maxOrNull() ?: 0}/3 阶"
                             ForgeAchievement.FAITHFUL -> "当前 ${s.game?.clearDays ?: 0}/3 天"
                             ForgeAchievement.FOUR_FORMS -> "馆藏 ${s.account.collection.map { it.look.appearance.shape }.distinct().size.coerceAtMost(4)}/4 种"
@@ -356,16 +357,21 @@ internal fun CollectionPanel(s: ForgeSession, shelf: SwordShelf) {
                     }
                 }
                 Column(Modifier.weight(.47f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BladePreview(sword.look, Modifier.fillMaxWidth().height(63.dp))
+                    BladePreview(sword.showLook, Modifier.fillMaxWidth().height(63.dp))
                     Caption(sword.name, emphasis = true)
+                    if (sword.seals.count > 0) {
+                        val mark = sword.seals.active
+                        val score = if (mark < 0) "原色" else "最佳精准 ${sword.seals.best(mark)}/12"
+                        StarText("铭谱 ${sword.seals.count}/27   ·   $score", 17, seaGlass, true)
+                    }
                     if(sword.id.startsWith("prism:")) {
-                        Caption("${sword.look.styleName}  ·  五曜刻印纪念器")
+                        Caption("${sword.showLook.styleName}  ·  五曜刻印纪念器")
                         Caption("首次通关  ${sword.value} 星    ·    ${sword.makerMarks} 锤",muted=true)
                     } else if(sword.id.startsWith("trial:")) {
-                        Caption("${sword.look.styleName}  ·  星轨纪念剑")
+                        Caption("${sword.showLook.styleName}  ·  星轨纪念剑")
                         Caption("首获成绩  ${points(sword.value)} 分    ·    精准 ${sword.makerMarks} 锤",muted=true)
                     } else {
-                        Caption("${sword.look.styleName}  ·  ${sword.origin.ifEmpty{"剑胚"}}  ·  +${sword.grade}")
+                        Caption("${sword.showLook.styleName}  ·  ${sword.origin.ifEmpty{"剑胚"}}  ·  +${sword.grade}")
                         Caption("入藏剑值  ${points(sword.value)}", muted = true, maxLines = 8)
                     }
                 }
@@ -376,7 +382,8 @@ internal fun CollectionPanel(s: ForgeSession, shelf: SwordShelf) {
                 Key("下一架", enabled = shelf.page + 1 < shelf.count) { s.displaySword(shelf.all[(shelf.page + 1) * swordsPerShelf].id) }
                 Spacer(Modifier.weight(1f))
                 Key(if (sword.favorite) "取消置顶" else "置顶", enabled = sword.favorite || pins < 6) { s.pinSword(sword.id) }
-                Key("上砧鉴赏", current = true) { s.inspect(sword.id) }
+                Key("回炉刻铭", current = true) { s.openSeal(sword.id) }
+                Key("上砧鉴赏") { s.inspect(sword.id) }
             }
         }
     }
@@ -390,7 +397,10 @@ internal fun ShowcasePanel(s: ForgeSession, shelf: SwordShelf) {
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Header("炉前鉴赏", "第 ${index+1} / ${shelf.all.size} 把    ·    锻造已暂停", s::back)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Caption("${item.name}  +${item.grade}     ·     ${item.look.styleName}", emphasis = true)
+            Caption("${item.name}  +${item.grade}     ·     ${item.showLook.styleName}", emphasis = true)
+            if (item.seals.active >= 0) {
+                StarText("刻铭精准  ${item.seals.best(item.seals.active)} / 12   ·   已得 ${item.seals.count} 款铭号", 18, seaGlass, true)
+            }
             Caption(when {
                 item.id.startsWith("prism:") -> "五曜刻印纪念器     ·     首次通关 ${item.makerMarks} 锤"
                 item.id.startsWith("trial:") -> "星轨纪念剑     ·     首获时精准 ${item.makerMarks} 锤"

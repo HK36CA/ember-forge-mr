@@ -18,6 +18,10 @@ internal class GallerySword private constructor(
     }
     // A chamfered underside seats the whole object on the anvil instead of standing on a knife-edge.
     private val stride = fractions.size + 3
+    // Source-space cuts needed by the smith's marks. Project each ink facet on
+    // the very same piecewise-linear ridge as the steel and the collision mesh.
+    internal val ridgeBreaks = sections.map { it.x }
+    internal val ridgeBand = fractions.first { it > 0f }
 
     private fun surface(row: Row, f: Float): Point {
         val w = abs(f)

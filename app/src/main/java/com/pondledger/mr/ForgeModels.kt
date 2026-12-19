@@ -140,6 +140,7 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
     private val cinders=mutableListOf<Entity>()
     private val dyeMaterials=mutableListOf<PhysicallyBasedMaterial>()
     private val swordFittings=mutableMapOf<Triple<Int,Int,BladeStage>,List<Pair<Int,MeshResource>>>()
+    private val inlayMeshes = mutableMapOf<Triple<Int,Int,Int>,List<Pair<Int,MeshResource>>>()
     private val rackSlots=mutableListOf<SwordSlot>()
     private val rackTags=mutableListOf<Entity>()
     private lateinit var roomFloor:Entity
@@ -2749,7 +2750,9 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
             return p
         }
         val before=previous?.appearance
-        if(slot.model==null || slot.face==null || priorStage!=stage || before?.shape!=type || before.motif!=a.motif || previous.inset!=look.inset){
+        if(slot.model==null || slot.face==null || priorStage!=stage || before?.shape!=type || before.motif!=a.motif ||
+            previous.inset!=look.inset || previous.sealCode!=look.sealCode || previous.sealStages!=look.sealStages ||
+            previous.masterSeal!=look.masterSeal){
             slot.model?.takeIf{it.valid}?.destroy()
             val host=group(slot.host,"Workpiece_${stage.name}",0f,0f,0f)
             slot.model=host
@@ -2786,6 +2789,21 @@ internal class ForgeModels(val root:Entity):AutoCloseable {
             }
             for((role,piece) in fittings){
                 assign(node(host,"SwordFitting$role",piece,role),roleMaterial(role))
+            }
+            if (stage == BladeStage.FINISHED && look.sealStages > 0) {
+                val stamps = inlayMeshes.getOrPut(Triple(type, look.sealCode, look.sealStages)) {
+                    SealInlay.facets(form, look.sealCode, look.sealStages).map { (role, skin) ->
+                        // All inks share the same dark bed at each depth.
+                        val code = if (role == SealInlay.ENAMEL) -1 else look.sealCode
+                        val key = "SmithMark_${type}_${look.sealStages}_${code}_$role"
+                        role to shape(key, skin.points, skin.triangles, skin.uvs)
+                    }
+                }
+                for ((role, piece) in stamps) {
+                    val glint = role == SealInlay.SILVER
+                    val color = if (glint && look.masterSeal) SealInlay.GOLD else role
+                    node(host, "SmithMark$role", piece, color, glint)
+                }
             }
         }else{
             // Same stock profile, different saved item: update the existing material slots in place.

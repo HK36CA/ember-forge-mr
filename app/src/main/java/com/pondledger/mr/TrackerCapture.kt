@@ -65,7 +65,12 @@ private class TrackedUnit(val id:Long) {
     }
 
     fun drain(now:Long):TrackerDevice{
-        if(latest!=null && now-at !in 0L..FRESH_MS)clear()
+        if(latest!=null && now-at !in 0L..FRESH_MS){
+            clear()
+            // A late but individually fresh packet can predate the loss already shown
+            // to the player. It must not prime a stroke in this new epoch.
+            validFrom=now
+        }
         return TrackerDevice(id,connected,battery,latest,at,HammerPath(epoch,motion.drain().intermediate))
     }
 }
@@ -74,14 +79,29 @@ private class TrackedUnit(val id:Long) {
 internal class TrackerCapture(private val requested:Int) {
     private var units=emptyList<TrackedUnit>()
     val ids get()=units.map{it.id}
+    var awaiting=true
+        private set
+    val unassigned get()=!awaiting && units.isEmpty()
+    // The SDK may send connection and charge events before the assignment result.
+    private val earlyBattery=mutableMapOf<Long,Float>()
+    private val earlyConnection=mutableMapOf<Long,Boolean>()
     private var pressed:Long?=null
     private var wallOffset:Long?=null
     private var previousUtc=0L
     private var earliest=0L
 
+    fun complete(ids:List<Long>,now:Long){
+        if(awaiting)assign(ids,now)
+    }
+
     fun assign(ids:List<Long>,now:Long){
+        awaiting=false
         units=ids.distinct().take(requested).map(::TrackedUnit)
         clear(now)
+        for((id,online) in earlyConnection)connection(id,online,now)
+        for((id,level) in earlyBattery)battery(id,level)
+        earlyConnection.clear()
+        earlyBattery.clear()
     }
 
     fun clear(now:Long){
@@ -93,6 +113,11 @@ internal class TrackerCapture(private val requested:Int) {
     }
 
     fun connection(id:Long,connected:Boolean,now:Long){
+        if(awaiting){
+            earlyConnection[id]=connected
+            if(!connected)earlyBattery.remove(id)
+            return
+        }
         val unit=units.firstOrNull{it.id==id} ?:return
         if(unit.connected==connected)return
         if(pressed==id)pressed=null
@@ -103,7 +128,10 @@ internal class TrackerCapture(private val requested:Int) {
     }
 
     fun battery(id:Long,level:Float){
-        if(level in 0f..1f)units.firstOrNull{it.id==id && it.connected}?.battery=level
+        if(level !in 0f..1f)return
+        if(awaiting){
+            if(earlyConnection[id]!=false)earlyBattery[id]=level
+        }else units.firstOrNull{it.id==id && it.connected}?.battery=level
     }
 
     fun key(id:Long){
@@ -136,7 +164,7 @@ internal class TrackerCapture(private val requested:Int) {
         val devices=units.map{it.drain(now)}
         val found=devices.count{it.pose!=null}
         val label=when{
-            devices.isEmpty()->"未分配追踪器，请重新连接"
+            devices.isEmpty()->UNASSIGNED
             devices.size<requested->"只分配了 ${devices.size} / $requested 枚，请核对连接"
             devices.any{!it.connected}->"追踪器断开，请重新连接"
             found<devices.size->"可见 $found / $requested，请让头显看到追踪器"
@@ -144,4 +172,6 @@ internal class TrackerCapture(private val requested:Int) {
         }
         return TrackerSnapshot(devices,label,pressed).also{pressed=null}
     }
+
+    companion object { const val UNASSIGNED="未分配追踪器，请重新连接" }
 }

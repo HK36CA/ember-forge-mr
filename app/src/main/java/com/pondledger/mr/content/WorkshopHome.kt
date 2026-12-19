@@ -204,7 +204,7 @@ internal fun WorkshopHome(s:ForgeSession){
             KilnLink("炉灵驿站","${a.spirits.fruit} 星果",s::spirits)
         )
         4->if(leaf==0)listOf(
-            KilnLink("藏剑巡展","布展 · 鉴赏 · 合影"){s.details(Page.COLLECTION)},
+            KilnLink("藏剑巡展","刻铭 · 布展 · 鉴赏"){s.details(Page.COLLECTION)},
             KilnLink("成就册","${a.achievements.size}/${ForgeAchievement.entries.size} 项"){s.details(Page.ACHIEVEMENTS)},
             KilnLink("天穹藏阁","${a.archive.cases.stars}/${Cabinet.entries.size*3} 星",s::cabinets),
             KilnLink("换场景","透视与沉浸工坊",s::vistas),

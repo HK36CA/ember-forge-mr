@@ -9,10 +9,11 @@ button:hover,a:hover{filter:brightness(1.2);color:white}button:focus-visible,a:f
 a{display:block;text-decoration:none;color:inherit}strong,b{font-weight:680}h1,h2,h3,p{margin:0}header{padding:24px 0;display:flex;align-items:center;justify-content:space-between;gap:12px}body>header,main{width:min(1190px,93vw);margin:auto}.em{color:var(--aqua)}.gold{color:var(--gold)}.quiet,small{color:var(--ice)}.brand{display:flex;align-items:center;gap:14px}.brand em{font-style:normal;color:var(--gold);font-size:14px;letter-spacing:1px}.brand b{font-size:23px}
 header .art{width:58px;border-radius:50%;box-shadow:0 0 0 2px #fcbe6199}.art{aspect-ratio:1;background-position:var(--px) var(--py);background-size:300% 200%}
 .art.dojo{background-image:url('@dojo@');background-position:center;background-size:cover}.lesson{background-image:url('@lesson@')}.advanced{background-image:url('@advanced@')}.places{background-image:url('@places@');background-size:200% 300%}
-#cover svg,#cover .pair,#cover .align,#cover .hits{display:none}
+#cover svg,#cover svg>g{display:none}
 #cover.rig{display:grid;place-items:center;mask-image:none;background:radial-gradient(circle at center,#164550,transparent 72%)}
-#cover.rig svg,#cover.rig.mount .pair,#cover.rig.aim .align,#cover.rig.try .hits{display:block}
+#cover.rig svg,#cover.rig.mount .pair,#cover.rig.aim .align,#cover.rig.try .hits,#cover.rig.r2 .r2,#cover.rig.seal .seal,#cover.rig.seal_path .seal_path,#cover.rig.seal_book .seal_book{display:block}
 #cover.rig svg{width:94%;color:var(--aqua);fill:currentColor;font-size:20px;font-weight:650;text-anchor:middle}
+#related{display:flex;gap:8px 16px;flex-wrap:wrap}#related:not(:empty){margin-top:12px}#related a{color:var(--aqua);text-decoration:underline;text-underline-offset:4px;font-size:16px}
 main{display:grid;grid-template-columns:300px minmax(0,1fr);gap:34px;padding:4px 0 40px}
 aside{min-width:0;position:sticky;top:14px;align-self:start;max-height:calc(100vh - 40px);display:flex;flex-direction:column}
 input,select{width:100%;min-height:49px;background:#122a37;border:1px solid #375260;border-radius:12px;padding:10px 15px}select{margin-top:9px}input::placeholder{color:var(--ice)}
@@ -27,6 +28,22 @@ aside>div{display:flex;align-items:center;justify-content:space-between;padding:
  .hero:has(#cover.rig) .intro{padding:16px 18px 0}
  .hero #cover.rig{width:min(100%,225px);aspect-ratio:auto;padding-bottom:8px}
 }
+#recipe{margin:22px 0 8px;padding:22px 24px 18px;background:linear-gradient(120deg,#112936,#10212f);border:1px solid #34505e;border-radius:22px}
+#recipe[hidden]{display:none}
+#recipe .bar{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#recipe h2{color:var(--gold);font-size:23px}#recipe select{width:auto;margin:0;max-width:100%;min-height:42px}
+#recipe svg{display:block;width:100%;height:auto;max-height:154px;margin:8px 0}
+#recipe .palette{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+#recipe .phase{font-size:16px;color:var(--aqua)}
+#recipe .inks{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:10px 0}
+#recipe .inks button{padding:8px 0;border:1px solid #3d5364;border-radius:11px;font-size:15px}
+#recipe .inks button:before{content:'';display:block;width:23px;height:9px;background:var(--ink-color);border-radius:4px;margin:0 auto 4px}
+#recipe .inks button[aria-pressed=true]{background:#304356;color:var(--gold);border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+#recipe .moves{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600}
+#recipe .moves span+span:before{content:'›';margin-right:5px;color:var(--ice)}
+#recipe .note{color:var(--ice);margin:16px 0 0;font-size:14px;line-height:1.55}
+@media(max-width:1080px){#recipe .palette{grid-template-columns:1fr;gap:14px}#recipe .phase{display:flex;align-items:center;gap:15px}#recipe .inks{margin:5px 0}#recipe .inks button:before{display:inline-block;margin:0 6px 1px 0;width:15px}#recipe .moves{justify-content:flex-start;gap:9px}#recipe .moves span+span:before{margin-right:9px}}
+@media(max-width:560px){#recipe{padding:16px}#recipe .bar{gap:8px}#recipe h2{font-size:20px}#recipe select{width:100%}#recipe .moves{font-size:14px}}
 </style>
 <header><a href="#welcome" class="brand"><div class="art lesson" style="--px:0%;--py:0%"></div><b>小焰学堂</b><em>余烬工坊 MR　@v@</em></a>
 <span class="quiet" id="overall"></span><button class="pill" id="indexToggle" aria-controls="topics" aria-expanded="false">全部目录</button></header>
@@ -47,7 +64,58 @@ aside>div{display:flex;align-items:center;justify-content:space-between;padding:
   <g id="sensor" stroke="currentColor" stroke-width="2">
    <circle r="23" fill="#77ede426"/><circle r="15" fill="#092434"/><circle r="7"/>
   </g>
+  <g id="sealBlade" stroke-linejoin="round">
+   <path d="M21 0L56-14H178V14H56Z" fill="#ff371c" stroke="#ffe2bb" stroke-width="2"/>
+   <path d="M21 0H178V14H56Z" fill="#881735"/>
+   <path d="M45 0L67-3H153L165 0L153 3H67Z" fill="currentColor"/>
+   <path d="M180 -7H251V7H180Z" fill="#881735" stroke="#ff8360" stroke-width="2"/>
+   <path d="M192-7L200 7M205-7L213 7M218-7L226 7M231-7L239 7" stroke="#ee9fff" stroke-width="2"/>
+   <path d="M162-24L188-18V18L162 24L174 10V-10ZM241 0L253-12L265 0L253 12Z" fill="inherit" stroke="#fff5e1" stroke-width="2"/>
+   <path d="M170 0L181-11L192 0L181 11Z" fill="currentColor" stroke="#35144e" stroke-width="2"/>
+  </g>
  </defs>
+ <g class="r2">
+  <g transform="translate(14 35)" stroke-linejoin="round" stroke-linecap="round">
+   <path d="M7 68H106" stroke="#91aebb" stroke-width="20"/>
+   <path d="M7 68H57" stroke="#263f54" stroke-width="23"/>
+   <path d="M6 58V78M17 58V78M28 58V78M39 58V78M50 58V78" stroke="#96adbf" stroke-width="3"/>
+   <path d="M87 61L98 39H180L175 98L161 119H119L99 88Z" fill="#122836" stroke="#94afbc" stroke-width="6"/>
+   <path d="M140 41V64M140 104V117M140 64L122 84L140 104L158 84Z" fill="none" stroke="url(#brass)" stroke-width="5"/>
+   <path d="M128 20H152" stroke="#fff5e1" stroke-width="19"/>
+   <path d="M108 33H172" stroke="#fb7b49" stroke-width="9"/>
+   <path d="M124 122H156" stroke="#ffce72" stroke-width="12"/>
+   <path d="M119 138H161" stroke="#99afbe" stroke-width="18"/>
+   <path d="M140 20H226M140 147H226" stroke="currentColor" stroke-width="2" stroke-dasharray="4 4"/>
+   <circle cx="140" cy="20" r="5" fill="#00958f"/>
+   <path d="M216 20V147M205 134L216 147L227 134" fill="none" stroke="currentColor" stroke-width="4"/>
+  </g>
+  <text x="140" y="223">参考起点 · Y −114 mm</text>
+  <text x="140" y="250" fill="#ffce72" font-size="17">追踪器中心至软底下沿</text>
+ </g>
+ <g class="seal">
+  <text x="140" y="28">第一火 · 朱焰定刃色</text>
+  <use href="#sealBlade" y="65" color="#f5d997" fill="#98afba"/>
+  <text x="140" y="114">第二火 · 碧潮染金饰</text>
+  <use href="#sealBlade" y="151" color="#f5d997" fill="#48ff99"/>
+  <text x="140" y="200">第三火 · 紫电添辉光</text>
+  <use href="#sealBlade" y="237" color="#ee9fff" fill="#48ff99"/>
+ </g>
+ <g class="seal_path">
+  <g fill="#ffce72">
+   <text x="140" y="40">朱焰</text><text x="140" y="122">碧潮</text><text x="140" y="204">紫电</text>
+  </g>
+  <text x="140" y="73">左端 → 偏左 → 中央 → 偏右</text>
+  <text x="140" y="155">右端 → 偏右 → 中央 → 偏左</text>
+  <text x="140" y="237">偏左 → 偏右 → 偏左 → 中央</text>
+ </g>
+ <g class="seal_book">
+  <text x="140" y="38" fill="#ffce72" font-size="24">焚江掣电</text>
+  <use href="#sealBlade" y="91" color="#ee9fff" fill="#48ff99"/>
+  <text x="140" y="151">朱焰 · 碧潮 · 紫电</text>
+  <path d="M46 178H234" stroke="#598091" stroke-dasharray="4 5"/>
+  <text x="140" y="210" fill="#fff5e1">十二锤全中</text>
+  <text x="140" y="246" fill="#ffce72" font-size="23">无瑕 · 金印</text>
+ </g>
  <g class="pair">
   <use href="#mallet" x="39" y="53"/><use href="#sensor" x="93" y="53"/>
   <text x="140" y="118">手部 · 跟随握柄</text>
@@ -68,7 +136,32 @@ aside>div{display:flex;align-items:center;justify-content:space-between;padding:
   <text y="136">示例 · 三锤偏左，向右调</text>
  </g>
 </svg>
-</div><div class="intro"><div class="meta"><span class="tag" id="group"></span><small id="page"></small></div><h1 id="title"></h1><p class="path" id="path"></p></div></section>
+</div><div class="intro"><div class="meta"><span class="tag" id="group"></span><small id="page"></small></div><h1 id="title"></h1><p class="path" id="path"></p><div id="related"></div></div></section>
+<section id="recipe" hidden aria-label="刻铭试色">
+ <div class="bar"><h2 id="recipeName" aria-live="polite"></h2><select id="recipePick" aria-label="按铭号查看配方"></select></div>
+ <svg viewBox="0 0 640 128" role="img" aria-label="剑身、金饰、辉光和三道刻痕的配色示意">
+  <defs>
+   <linearGradient id="sheen" x2="0" y2="1"><stop stop-color="white" stop-opacity=".58"/><stop offset=".45" stop-color="white" stop-opacity=".06"/><stop offset=".51" stop-color="#112335" stop-opacity=".16"/><stop offset="1" stop-color="#0b1526" stop-opacity=".47"/></linearGradient>
+   <g id="crest"><path d="M-26 0L-15 -13H15L26 0 15 13H-15Z" fill="#14172c" stroke="var(--trim)" stroke-width="1.8"/></g>
+   <path id="sig0" d="M-16 -4L-5 1 -2 10 -11 5ZM16 -4L5 1 2 10 11 5ZM-5 -3L2 -11 5 -3 0 4Z"/>
+   <path id="sig1" fill="none" stroke="currentColor" stroke-width="3.5" d="M-16 -4Q-8 -10 0 -4T16 -4M-16 4Q-8 -2 0 4T16 4"/>
+   <path id="sig2" d="M9 -11L0 -2H16L-9 11 -4 2H-16Z"/>
+  </defs>
+  <g stroke-linejoin="round">
+   <path d="M11 64L111 42 382 30 441 42 460 64 441 86 382 98 111 86Z" fill="var(--blade)" stroke="#c5dfe7" stroke-width="3"/>
+   <path d="M11 64L111 42 382 30 441 42 460 64 441 86 382 98 111 86Z" fill="url(#sheen)"/>
+   <path d="M24 64H451" stroke="var(--leather)" stroke-width="2"/>
+   <path d="M99 54L194 49 207 44 307 40 317 44 401 41 426 55M99 74L194 79 207 84 307 88 317 84 401 87 426 73" stroke="var(--glow)" stroke-width="3" fill="none"/>
+   <g id="inksOnBlade" fill="currentColor" color="#c4faff"></g>
+   <path d="M453 51H592V77H453Z" fill="var(--leather)" stroke="var(--trim)" stroke-width="2"/>
+   <path d="M479 51L490 77M497 51L508 77M515 51L526 77M533 51L544 77M551 51L562 77M569 51L580 77" stroke="var(--glow)" stroke-width="5"/>
+   <path d="M387 8L432 18 467 45 474 64 467 83 432 110 387 120 420 98 434 70V58L420 30ZM581 48L606 38 628 64 606 90 581 80Z" fill="var(--trim)" stroke="#ffe8ba" stroke-width="2"/>
+   <path d="M418 64L449 38 478 64 449 90ZM588 64L605 48 619 64 605 80Z" fill="var(--glow)" stroke="var(--leather)" stroke-width="4"/>
+  </g>
+ </svg>
+ <div class="palette" id="recipeColors"></div>
+ <p class="note">选色试配，或从下拉菜单反查铭号。每行按顺序敲四锤，分别至少打中 1、2、3 次圆心。这里仅预览，完成后请在游戏中落款。</p>
+</section>
 <div id="steps"></div>
 <div class="actions"><a id="prev"></a><button id="done" class="pill"></button><a id="next" class="primary"></a></div>
 <section><div class="courseHead"><h2>六堂实训</h2><small>进游戏后，点主页「小焰学堂」练习</small></div><div id="lessons" class="courses"></div></section>
@@ -82,14 +175,46 @@ const slug='ember.smith.read.v1';let historyList=[],last='';
 try{historyList=JSON.parse(localStorage.getItem(slug)||'[]');last=localStorage.getItem(slug+'.last')||''}catch{}
 const read=new Set(historyList.filter(id=>nodes.some(t=>t.id===id)));
 function art(el,t){
+if(t.id==='seal'||t.id.startsWith('seal_')){el.className='art rig '+t.id;return}
 if(t.id==='tracker'||t.id.startsWith('tracker_')){
- const view=t.id==='tracker_aim'?'aim':t.id==='tracker_offset'||t.id==='tracker_try'?'try':'mount';
+ const view=t.id==='tracker_r2'?'r2':t.id==='tracker_aim'?'aim':t.id==='tracker_offset'||t.id==='tracker_try'?'try':'mount';
  el.className='art rig '+view;return
 }
 if(t.id==='dojo'||t.id.startsWith('dojo_')){el.className='art dojo';return}let tile=cards[t.id],name=tile==null?'places':tile>=6?'advanced':'lesson',col=name==='places'?2:3;
 tile=(tile??t.tile)%6;el.className='art '+name;el.style.setProperty('--px',(tile%col)*100/(col-1)+'%');el.style.setProperty('--py',Math.floor(tile/col)*100/(6/col-1)+'%')}
 let current;
 function node(tag,txt,container){let e=document.createElement(tag);e.textContent=txt;container.append(e);return e}
+const formulas=@sealdata@;
+function selectRecipe(code){
+ const {names,inks,colors}=formulas;
+ const d=[Math.floor(code/9),Math.floor(code/3)%3,code%3];
+ $('recipePick').value=String(code);
+ $('recipeName').textContent='试色　'+names[code];
+ ['--blade','--trim','--glow','--leather'].forEach((key,i)=>$('recipe').style.setProperty(key,colors[i][d[i%3]]));
+ $('inksOnBlade').replaceChildren();
+ d.forEach((choice,i)=>{
+  for(const part of ['crest','sig'+choice]){
+   const use=document.createElementNS('http://www.w3.org/2000/svg','use');
+   use.setAttribute('href','#'+part);use.setAttribute('x',177+i*84);use.setAttribute('y',64);$('inksOnBlade').append(use)
+  }
+  $('colors'+i).querySelectorAll('button').forEach((b,n)=>b.setAttribute('aria-pressed',n===choice));
+  const moves=$('moves'+i);moves.replaceChildren();
+  for(const pos of inks[choice].path)node('span',['左端','偏左','中央','偏右','右端'][pos],moves)
+ })
+}
+formulas.names.forEach((name,i)=>$('recipePick').add(new Option(String(i+1).padStart(2,'0')+'　'+name,i)));
+$('recipePick').onchange=()=>selectRecipe(Number($('recipePick').value));
+['第一火 · 刃色','第二火 · 金饰','第三火 · 辉光'].forEach((title,i)=>{
+ const block=node('div','',$('recipeColors'));node('b',title,block).className='phase';
+ const row=node('div','',block);row.className='inks';row.id='colors'+i;row.setAttribute('role','group');row.setAttribute('aria-label',title);
+ formulas.inks.forEach(({name},n)=>{
+  const b=node('button',name,row);b.style.setProperty('--ink-color',formulas.colors[i][n]);
+  b.onclick=()=>{const c=Number($('recipePick').value),w=[9,3,1][i];selectRecipe(c+(n-Math.floor(c/w)%3)*w)}
+ });
+ const steps=node('div','',block);steps.className='moves';steps.id='moves'+i
+});
+selectRecipe(5);
+const related={welcome:['seal','tracker_r2'],collect:['collection','seal'],collection:['seal','show'],seal:['seal_path','seal_book'],seal_path:['seal','dojo_map'],seal_book:['seal','show'],tracker:['tracker_r2'],tracker_offset:['tracker_r2','tracker_try'],tracker_r2:['tracker_aim','tracker_try']};
 function showDrawer(show){$('drawer').classList.toggle('show',show);$('indexToggle').textContent=show?'收起目录':'全部目录';$('indexToggle').setAttribute('aria-expanded',show)}
 function list(){
  const raw=$('query').value.toLowerCase().trim(),keys=raw.split(/\s+/);
@@ -105,6 +230,9 @@ function route(){
  const id=location.hash.slice(1)||last;const t=nodes.find(t=>t.id===id)||nodes[0];current=t;let index=nodes.indexOf(t);
  try{localStorage.setItem(slug+'.last',t.id)}catch{}
  $('title').textContent=t.title;$('path').textContent=t.path;$('group').textContent=t.group;
+ $('recipe').hidden=t.id!=='seal_book'&&t.id!=='seal';
+ $('related').replaceChildren();
+ for(const key of related[t.id]||[]){const link=nodes.find(n=>n.id===key);if(link)node('a',link.title+' ›',$('related')).href='#'+key}
  $('page').textContent=String(index+1).padStart(2,'0')+' / '+nodes.length;art($('cover'),t);
  $('steps').replaceChildren();t.steps.forEach((s,i)=>{let r=node('div','',$('steps'));r.className='step';node('strong','0'+(i+1),r);let copy=node('div','',r);
  node('b',['准备','操作','结果与提醒'][i],copy);node('p',s,copy)});

@@ -325,6 +325,7 @@ class ForgeSave(private val prefs: SharedPreferences) {
                     put("marks", sword.makerMarks)
                     put("temper", sword.temper.name)
                     put("pinned", sword.favorite)
+                    if (sword.seals.count > 0) put("seals", sword.seals.encode())
                     MineralSave.put(this,sword.sample)
                 }) }
             })
@@ -341,7 +342,8 @@ class ForgeSave(private val prefs: SharedPreferences) {
                         sword.optInt("form",-1).takeIf { index -> index in BladeLook.names.indices } ?: -1,
                         sword.optInt("print",-1).takeIf { index -> index in 0..3 } ?: -1,Gem.saved(sword.optInt("inset"))),
                     sword.optInt("madeOn"), sword.optInt("marks"), sword.temper(), sword.optBoolean("pinned"),
-                    MineralSave.sample(sword,sword.getInt("ore")))
+                    MineralSave.sample(sword,sword.getInt("ore")),
+                    SwordSeals.decode(sword.opt("seals") as? String))
             }
             val skinIds = j.optJSONArray("skins") ?: JSONArray()
             val defaults = ForgeAccount()

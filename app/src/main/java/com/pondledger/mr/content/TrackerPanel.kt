@@ -54,7 +54,7 @@ internal fun TrackerPanel(s:ForgeSession){
         setup.mount==TrackerMount.HEAD->"锤头安装"
         else->"手部佩戴"
     }
-    GuideFocus(step.topic)
+    GuideFocus(if(step==RigStep.OFFSET && rig.atR2)"tracker_r2" else step.topic)
     SkyPanel{
         Header("体感追踪器","${step.ordinal+1} / 5   ${step.title}    ·    $heading",rig::leave)
         KilnProgress(step.ordinal,RigStep.entries.size)
@@ -86,7 +86,8 @@ internal fun TrackerPanel(s:ForgeSession){
                     first->"已分给$hand。更换安装位置请重新校准。"
                     step==RigStep.MOUNT->"调好一侧后，回第一步配置另一侧。"
                     step==RigStep.ALIGN->"校准期间不计落锤。"
-                    step==RigStep.OFFSET->"点「归零」清除三轴偏移，保留朝向。"
+                    step==RigStep.OFFSET && rig.canUndoR2->"退出设置前，可撤回到使用 R2 前的三轴偏移。"
+                    step==RigStep.OFFSET->"点「三轴归零」清除偏移，保留朝向。"
                     else->"试锤不损耗材料，也不计入道场成绩。"
                 }
                 Box(Modifier.weight(1f)){StarText(tip,16,seaGlass,lines=2)}
@@ -245,8 +246,12 @@ private fun RowScope.OffsetStep(rig:TrackerRig,p:HammerCalibration){
     Column(Modifier.width(279.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
         StarText("对准虚拟靶心",21,lanternGold,true)
         StarText(if(p.mount==TrackerMount.HEAD)
-            "按校准时的姿势握住道具锤。以追踪器中心为原点，调到真实锤面。"
+            "保持校准姿势，调到真实锤面。顶装 R2 打印锤可从 Y −114 mm 起调，X、Z 归零。"
             else "保持校准时的握锤姿势。调整虚拟锤柄相对手背的位置。",17,warmWhite,lines=3)
+        if(p.mount==TrackerMount.HEAD)KeyRow{
+            Key("R2 预设",Modifier.weight(1f),current=rig.atR2,enabled=!rig.atR2,click=rig::applyR2)
+            Key("撤回 R2",Modifier.weight(1f),enabled=rig.canUndoR2,click=rig::undoR2)
+        }
         StarText("每次移动 $step 毫米",16,seaGlass,true)
         KeyRow{
             for(mm in listOf(1,5,10))Key(mm.toString(),Modifier.weight(1f),mm==step){step=mm}
@@ -281,8 +286,8 @@ private fun RowScope.TrialStep(rig:TrackerRig){
     TrackerControls{
         val heading=if(complete)"平均偏差  ${shots.sumOf{it.range}/3} mm" else "轻敲靶心    ${shots.size} / 3"
         StarText(heading,22,lanternGold,true)
-        StarText(if(complete)"若三锤都偏向同一边，可回上一步向反方向微调。"
-            else "先抬锤，再朝虚拟剑面轻敲。白圈标出最近一锤。",17,quietBlue,lines=2)
+        StarText(if(complete)rig.trialAdvice()
+            else "先抬锤，再朝虚拟剑面轻敲。白圈标出最近一锤。",17,if(complete)seaGlass else quietBlue,lines=2)
         repeat(3){i->
             val hit=shots.getOrNull(i)
             KeyRow{

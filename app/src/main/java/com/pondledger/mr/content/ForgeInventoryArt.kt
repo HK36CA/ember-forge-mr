@@ -261,6 +261,8 @@ private class BladePlate(private val stage: BladeStage, shape: Int, motif: Int) 
             null,0,triangles,0,triangles.size,paint) }
     }
     val fittings = blade.fittings(shape, motif, stage).surfaces.mapValues { projected(it.value) }
+    fun seals(code: Int, depth: Int) =
+        SealInlay.facets(blade, code, depth).mapValues { projected(it.value) }
 }
 
 @Composable
@@ -270,6 +272,11 @@ internal fun BladePreview(look: BladeLook?, modifier: Modifier, stage: BladeStag
     val shape = colors?.shape ?: 0
     val motif = if (stage >= BladeStage.PATTERNED) colors?.motif ?: 0 else 0
     val plate = remember(stage, shape, motif) { BladePlate(stage, shape, motif) }
+    val marks = remember(plate, revealed?.sealCode, revealed?.sealStages) {
+        if (stage == BladeStage.FINISHED && revealed != null && revealed.sealStages > 0)
+            plate.seals(revealed.sealCode, revealed.sealStages)
+        else emptyMap()
+    }
     val context = LocalContext.current
     val image = if(stage<=BladeStage.EDGED) remember(context) {
         context.assets.open("forge/billet_heat.png").use { android.graphics.BitmapFactory.decodeStream(it) }
@@ -302,6 +309,10 @@ internal fun BladePreview(look: BladeLook?, modifier: Modifier, stage: BladeStag
                     else -> null
                 }
                 drawPath(path, if (finish == null) rgb(role) else lerp(rgb(role), rgb(finish), stage.dye))
+            }
+            for ((role, path) in marks) {
+                val gold = role == SealInlay.SILVER && revealed?.masterSeal == true
+                drawPath(path, rgb(if (gold) SealInlay.GOLD else role))
             }
             if(stage==BladeStage.FINISHED && revealed!=null && Gem.packed(revealed.inset)){
                 for(i in 0..4){

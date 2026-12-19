@@ -43,7 +43,12 @@ internal fun appearance(palette: Int, shape: Int, motif: Int): ForgeAppearance {
     val tone = palettes[palette]
     return ForgeAppearance(tone[0], tone[1], tone[2], tone[3], shape, motif)
 }
-data class BladeLook @JvmOverloads constructor(val seed: Long, val glaze: Int = -1, val form: Int = -1, val print:Int = -1, val inset:Int = 0) {
+data class BladeLook @JvmOverloads constructor(
+    val seed: Long, val glaze: Int = -1, val form: Int = -1, val print:Int = -1, val inset:Int = 0,
+    // Render-only layers participate in equality so the rack updates on an ink change.
+    internal val sealCode: Int = -1, internal val sealStages: Int = 0,
+    internal val masterSeal: Boolean = false
+) {
     companion object {
         const val FORM_COUNT = 44
         const val PATTERN_COUNT = FORM_COUNT*4
@@ -92,9 +97,10 @@ data class BladeLook @JvmOverloads constructor(val seed: Long, val glaze: Int = 
             return (channel(5) shl 16) or (channel(3) shl 8) or channel(1)
         }
         ForgeAppearance(dye(0), dye(1), dye(2), dye(3), shape, motifId)
-    }
+    }.let { SwordSeals.tint(it, sealCode, sealStages) }
     val formName get() = names[appearance.shape]
-    val styleName get() = (StarGlaze.entries.getOrNull(glaze)?.title ?: familyNames[part(5, palettes.size)]) +
+    val styleName get() = (if (sealStages == 3 && sealCode in 0..26) SwordSeals.title(sealCode)
+        else StarGlaze.entries.getOrNull(glaze)?.title ?: familyNames[part(5, palettes.size)]) +
         listOf("·流线","·星刻","·鳞纹","·羽纹")[motifId]
 }
 
@@ -135,11 +141,12 @@ data class ForgeSkin(val slot: SkinSlot, val variant: Int, val title: String, va
         fun standard(slot: SkinSlot) = catalog.first { it.slot == slot && it.variant == 0 }
     }
 }
-data class CollectedSword(
+data class CollectedSword @JvmOverloads constructor(
     val id: String, val name: String, val grade: Int, val value: BigInteger, val ore: Int, val look: BladeLook,
     val forgedDay: Int = 0, val makerMarks: Int = 0, val temper: Temper = Temper.NONE, val favorite: Boolean = false,
-    val sample:VeinSample=VeinSample()
+    val sample:VeinSample=VeinSample(), val seals: SwordSeals = SwordSeals()
 ){
+    val showLook: BladeLook = SwordSeals.preview(look, seals.active, master = seals.best(seals.active) == 12)
     val origin get()=sample.type?.let{"${it.title} ${sample.level}阶"} ?: Ore.entries.getOrNull(ore)?.title.orEmpty()
 }
 

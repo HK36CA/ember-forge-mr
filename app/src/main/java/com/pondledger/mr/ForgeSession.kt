@@ -12,7 +12,7 @@ import com.pondledger.mr.platform.EYE_PERMISSION
 import com.pondledger.mr.platform.EyePermissionActivity
 
 enum class Page { HOME, TABLE, PAUSE, DEVICES, GUIDE, BOOK, REPLACE, WORKSHOP, SHOP, COLLECTION, INHERIT, ACHIEVEMENTS, GUILD, SHOWCASE,
-    TRACKS, TRIAL, RECAP, JOURNAL, EXPEDITION, PATH, VISTAS, PRISM, ETCHING, LETTERS, SPIRITS, CATCH, OATH, TOUR, TRIO, CAREER, WISHES, SKY, ARTS, CONCERT, REEF, GALA, HAND, KIT, JEWELS, SEASONS, RAIL, CIRCUIT, CABINET, SET_VIEW, STANZA, GARDEN, RELAY, TALES, MARKET, MINE, SPIRE, DOJO }
+    TRACKS, TRIAL, RECAP, JOURNAL, EXPEDITION, PATH, VISTAS, PRISM, ETCHING, LETTERS, SPIRITS, CATCH, OATH, TOUR, TRIO, CAREER, WISHES, SKY, ARTS, CONCERT, REEF, GALA, HAND, KIT, JEWELS, SEASONS, RAIL, CIRCUIT, CABINET, SET_VIEW, STANZA, GARDEN, RELAY, TALES, MARKET, MINE, SPIRE, DOJO, SEAL }
 
 internal enum class HammerMode(val title:String) {
     SINGLE("单手持锤"), TWIN("双手持锤"), ASSIST("辅助落锤")
@@ -23,6 +23,111 @@ class ForgeSession(private val context: Context) : AutoCloseable {
     internal val rig=TrackerRig(context.getSharedPreferences("tracker_rig",Context.MODE_PRIVATE))
     internal val academy = ApprenticeBook(prefs)
     internal val dojo=DojoDesk(DojoRepository(prefs))
+    internal var sealBench by mutableStateOf(SealBench())
+        private set
+    internal val seal get() = sealBench.run
+    internal val sealPaused get() = sealBench.paused
+    internal var confirmLeaveSeal by mutableStateOf(false)
+        private set
+    internal val sealSword get() = sealBench.sword(account)
+    internal val sealPreview get() = sealSword?.let { sealBench.preview(it) }
+
+    internal fun openSeal(id: String) {
+        if (page != Page.COLLECTION || lesson != null) return
+        val sword = account.collection.firstOrNull { it.id == id } ?: return
+        academy.dismiss()
+        selected = -1
+        spotLocked = false
+        audio?.stopAll()
+        sealBench = sealBench.start(sword)
+        confirmLeaveSeal = false
+        page = Page.SEAL
+    }
+
+    internal fun askLeaveSeal() {
+        if (page != Page.SEAL || academy.open) return
+        if (seal?.inks.isNullOrEmpty()) { leaveSeal(); return }
+        pauseSeal()
+        confirmLeaveSeal = true
+    }
+
+    internal fun cancelLeaveSeal() {
+        confirmLeaveSeal = false
+    }
+
+    internal fun leaveSeal() {
+        if (page != Page.SEAL) return
+        academy.dismiss()
+        audio?.stopAll()
+        selected = -1
+        spotLocked = false
+        sealBench = sealBench.close()
+        confirmLeaveSeal = false
+        page = Page.COLLECTION
+    }
+
+    internal fun pickInk(ink: SealInk) {
+        if (page != Page.SEAL || academy.open) return
+        val next = sealBench.choose(ink)
+        if (next === sealBench) return
+        sealBench = next
+        spotLocked = false
+        if (sound) audio?.playNote(ink.path.first(), false)
+    }
+
+    internal fun restrikeSeal() {
+        if (page != Page.SEAL || academy.open) return
+        sealBench = sealBench.retry()
+        spotLocked = false
+        audio?.stopAll()
+    }
+
+    internal fun pauseSeal() {
+        if (page != Page.SEAL || !sealBench.playing) return
+        sealBench = sealBench.pause()
+        spotLocked = false
+        audio?.stopAll()
+    }
+
+    internal fun resumeSeal() {
+        if (page != Page.SEAL || academy.open) return
+        sealBench = sealBench.resume()
+        spotLocked = false
+    }
+
+    internal fun signSeal() {
+        if (page != Page.SEAL || confirmLeaveSeal || academy.open || seal?.step != SealStep.FINISH) return
+        val signed = sealBench.sign(account)
+        leaveSeal()
+        if (signed !== account) updateAccount(signed)
+        if (sound) audio?.play(EmberCue.COLLECT, WorkSound.RACK)
+    }
+
+    internal fun wearSeal(code: Int) {
+        if (page != Page.SEAL || academy.open) return
+        val dressed = sealBench.equip(account, code)
+        if (dressed !== account) updateAccount(dressed)
+    }
+
+    private fun readSealHammer(id: Int, event: DojoMark): Boolean {
+        if (academy.open) return false
+        val before = seal ?: return false
+        sealBench = sealBench.accept(id, event)
+        val after = seal ?: return false
+        if (after.serial == before.serial) return false
+        spotLocked = false
+        if (sound) {
+            if (event.center) audio?.playNote(before.lane, event.eye)
+            else audio?.play(EmberCue.STRIKE, WorkSound.ANVIL)
+            when (after.step) {
+                SealStep.FINISH -> audio?.play(EmberCue.STAR_WIN, WorkSound.HEARTH)
+                SealStep.CHOOSE -> audio?.play(EmberCue.QUENCH, WorkSound.ANVIL)
+                SealStep.RETRY -> audio?.play(EmberCue.HOLD, WorkSound.ANVIL)
+                SealStep.PLAY -> Unit
+            }
+        }
+        return after.step == SealStep.CHOOSE || after.step == SealStep.FINISH
+    }
     private var dojoReturn=Page.HOME
     internal fun openDojo(){
         if(page!=Page.HOME && lesson==null)return
@@ -44,6 +149,7 @@ class ForgeSession(private val context: Context) : AutoCloseable {
         academy.school()
     }
     internal fun readHammer(id:Int,event:DojoMark):Boolean{
+        if (page == Page.SEAL) return readSealHammer(id, event)
         if(id==TrackerRig.TEST_ROUND){
             if(page==Page.DEVICES && !academy.open && rig.mark(event) && sound)
                 audio?.play(if(event.center)EmberCue.PRECISE else EmberCue.STRIKE,WorkSound.ANVIL)
@@ -118,7 +224,7 @@ class ForgeSession(private val context: Context) : AutoCloseable {
         private set
     private var trained by mutableStateOf(prefs.getBoolean("first_kiln_done",false))
     internal val newcomer get() = !trained && slots.all{it==null} && unreadable.isEmpty()
-    internal val stageGame get() = if(page==Page.DOJO)null else lesson?.let { if(it.step==KilnStep.FINISHED)null else it.game } ?: game.takeIf{lesson==null}
+    internal val stageGame get() = if(page==Page.DOJO || page==Page.SEAL)null else lesson?.let { if(it.step==KilnStep.FINISHED)null else it.game } ?: game.takeIf{lesson==null}
     internal fun beginLesson()=beginCourse(SmithCourse.FIRST)
     internal fun beginCourse(course:SmithCourse){
         if(page!=Page.HOME && lesson==null)return
@@ -334,7 +440,7 @@ class ForgeSession(private val context: Context) : AutoCloseable {
     fun focus(index: Int) { selected = index.coerceIn(-1, 2) }
     internal fun tracking(report: EyeReport) { eyeReport = report }
     fun lockSpot(locked: Boolean) {
-        spotLocked = locked && (page==Page.DOJO && dojo.playing || page == Page.ETCHING || page == Page.TRIAL || page==Page.CONCERT || (page == Page.TABLE && stageGame?.phase == Phase.FORGE))
+        spotLocked = locked && (page==Page.SEAL && sealBench.playing || page==Page.DOJO && dojo.playing || page == Page.ETCHING || page == Page.TRIAL || page==Page.CONCERT || (page == Page.TABLE && stageGame?.phase == Phase.FORGE))
     }
     private fun hasPermission() = context.checkSelfPermission(EYE_PERMISSION) == PackageManager.PERMISSION_GRANTED
     fun refreshPermission() {
@@ -387,7 +493,7 @@ class ForgeSession(private val context: Context) : AutoCloseable {
     }
     fun recenter() { recenterSerial++; hardwareHint = "本次将整间工坊移到面前，家具之间的摆法会保留。" }
     fun editWorkshop() {
-        if(lesson!=null || page==Page.DOJO){ pause(); return }
+        if(lesson!=null || page==Page.DOJO || page==Page.SEAL){ pause(); return }
         if(page==Page.REEF)reef.stop()
         restoreBoard()
         trySkin = null
@@ -770,6 +876,14 @@ class ForgeSession(private val context: Context) : AutoCloseable {
         } else details(Page.SHOP)
     }
     fun back() {
+        if (page == Page.SEAL) {
+            when {
+                confirmLeaveSeal -> cancelLeaveSeal()
+                sealBench.playing -> pauseSeal()
+                else -> askLeaveSeal()
+            }
+            return
+        }
         if(page==Page.DEVICES && rig.visible){rig.leave();return}
         if(page==Page.DOJO){leaveDojo();return}
         giftPreview= -1
@@ -790,12 +904,13 @@ class ForgeSession(private val context: Context) : AutoCloseable {
         } else page = backPage
     }
     private fun persistCurrent() {
-        if(lesson!=null || page==Page.DOJO)return
+        if(lesson!=null || page==Page.DOJO || page==Page.SEAL)return
         val current = game ?: return
         slots = slots.toMutableList().also { it[activeSlot] = current }
         save.write(current,progress=false)
     }
     fun home() {
+        if (page == Page.SEAL) { askLeaveSeal(); return }
         if(rig.visible)rig.leave()
         if(page==Page.DOJO){leaveDojo();return}
         if(lesson!=null){leaveLesson();return}
@@ -805,6 +920,7 @@ class ForgeSession(private val context: Context) : AutoCloseable {
         switchHomeTab(-1)
     }
     fun pause() {
+        if (page == Page.SEAL) { pauseSeal(); return }
         if(page==Page.DOJO){
             audio?.stopAll()
             spotLocked=false
@@ -1041,7 +1157,7 @@ class ForgeSession(private val context: Context) : AutoCloseable {
     fun toggleRush() { if (page == Page.TABLE) game?.let { commit(it.chooseOrder(!it.express), EmberCue.RUNE) } }
     fun quench(kind: Temper) { if (page == Page.TABLE) game?.let { commit(it.quench(kind), EmberCue.QUENCH,WorkSound.ANVIL) } }
     fun strike(precise:Boolean,eyeHammer:Boolean=false,lane:Int= -1,contactAt:Long=SystemClock.elapsedRealtime()):Boolean {
-        if(page==Page.DOJO)return false
+        if(page==Page.DOJO || page==Page.SEAL)return false
         lesson?.let {
             practice(it.strike(precise,eyeHammer),if(precise)EmberCue.PRECISE else EmberCue.STRIKE)
             return false
@@ -1098,7 +1214,7 @@ class ForgeSession(private val context: Context) : AutoCloseable {
         return ignited
     }
     fun action(index: Int) {
-        if(page==Page.DOJO)return
+        if(page==Page.DOJO || page==Page.SEAL)return
         lesson?.let {
             if(page!=Page.TABLE)return
             if(index==0 && it.step==KilnStep.STRIKE && !rig.enabled){

@@ -58,8 +58,9 @@ internal class MotionTrackerHub:TrackerSource {
         synchronized(live.capture){
             live.capture.clear(SystemClock.elapsedRealtime())
             // Pairing itself can take focus. Keep its completion listener until the return.
-            if(live.awaiting)return
+            if(live.capture.awaiting)return
             resumeIds=live.capture.ids
+            if(live.capture.unassigned)error=TrackerCapture.UNASSIGNED
         }
         stop()
     }
@@ -87,21 +88,28 @@ internal class MotionTrackerHub:TrackerSource {
         val live=active ?:return if(error.isEmpty())EMPTY else TrackerSnapshot(status=error)
         if(suspended)return EMPTY
         val reason=try{live.unavailable()}catch(_:Exception){"暂时无法读取追踪器，请重新连接"}
-        return synchronized(live.capture){
+        val snapshot=synchronized(live.capture){
             if(suspended || active!==live)return@synchronized EMPTY
             val time=maxOf(now,SystemClock.elapsedRealtime())
             // Allow a manual retry without dropping an outstanding pairing callback.
-            val waiting=live.awaiting && time-live.since<15000L
+            val waiting=live.capture.awaiting && time-live.since<15000L
             when {
+                live.capture.unassigned->null
                 reason!=null->{
                     live.capture.clear(time)
                     TrackerSnapshot(status=reason,pending=waiting)
                 }
                 waiting->TrackerSnapshot(status="等待分配 $count 枚追踪器",pending=true)
-                live.awaiting->TrackerSnapshot(status="暂未收到配对结果，请重试")
+                live.capture.awaiting->TrackerSnapshot(status="暂未收到配对结果，请重试")
                 else->live.capture.drain(time)
             }
         }
+        if(snapshot!=null)return snapshot
+        // Empty is a completed request, even if the system has already stopped the
+        // provider. Release outside its callback lock and keep the retry hint on focus changes.
+        error=TrackerCapture.UNASSIGNED
+        stop()
+        return TrackerSnapshot(status=error)
     }
 
     private fun stop(){
@@ -122,42 +130,26 @@ internal class MotionTrackerHub:TrackerSource {
     private inner class Request(val requested:Int,restored:List<Long>){
         val capture=TrackerCapture(requested)
         var since=SystemClock.elapsedRealtime()
-        var awaiting=restored.isEmpty()
-        private val explicit=awaiting
+        private val explicit=restored.isEmpty()
         private val provider=MotionTrackingProvider
-        // A device may report its battery and connection before the request completes.
-        private val earlyBattery=mutableMapOf<Long,Float>()
-        private val earlyConnection=mutableMapOf<Long,Boolean>()
         init{if(!explicit)capture.assign(restored,since)}
 
         private val complete=MotionTrackingProvider.TrackerRequestCompleteListener{result->
             synchronized(capture){
-                if(active===this && explicit){
-                    val now=SystemClock.elapsedRealtime()
-                    capture.assign(result.ids,now)
-                    for((id,online) in earlyConnection)capture.connection(id,online,now)
-                    for((id,level) in earlyBattery)capture.battery(id,level)
-                    earlyConnection.clear()
-                    earlyBattery.clear()
-                    awaiting=false
-                }
+                if(active===this)capture.complete(result.ids,SystemClock.elapsedRealtime())
             }
         }
         private val connection=MotionTrackingProvider.TrackerConnectionInfoListener{event->
             synchronized(capture){
                 if(active===this){
                     val online=event.connectionState==MotionTrackerConnectionState.CONNECTED
-                    if(awaiting)earlyConnection[event.id]=online
-                    else capture.connection(event.id,online,SystemClock.elapsedRealtime())
+                    capture.connection(event.id,online,SystemClock.elapsedRealtime())
                 }
             }
         }
         private val battery=MotionTrackingProvider.TrackerBatteryInfoListener{event->
             synchronized(capture){
-                if(active===this){
-                    if(awaiting)earlyBattery[event.id]=event.batteryLevel
-                    else capture.battery(event.id,event.batteryLevel)
-                }
+                if(active===this)capture.battery(event.id,event.batteryLevel)
             }
         }
         private val key=MotionTrackingProvider.TrackerKeyEventListener{event->
@@ -165,7 +157,7 @@ internal class MotionTrackerHub:TrackerSource {
         }
         private val frames=DataProvider.DataListener<MotionTrackingData>{data->
             synchronized(capture){
-                if(active===this && !suspended && !awaiting){
+                if(active===this && !suspended && !capture.awaiting){
                     capture.frame(data.timestamp,System.currentTimeMillis(),SystemClock.elapsedRealtime()){id->
                         val raw=data.poses.firstOrNull{it.id==id} ?:return@frame null
                         val p=raw.position
@@ -194,7 +186,11 @@ internal class MotionTrackerHub:TrackerSource {
             DataProvider.SupportState.DEVICE_NOT_SUPPORTED->"检查追踪器连接及独立追踪模式"
             DataProvider.SupportState.NOT_IN_FULL_SPACE->"回到工坊全空间后恢复追踪"
             DataProvider.SupportState.WITHOUT_PERMISSION->"请在系统中允许追踪权限"
-            DataProvider.SupportState.SUPPORTED->if(provider.state==DataProvider.State.STARTED)null else "等待追踪器就绪"
+            DataProvider.SupportState.SUPPORTED->when(provider.state){
+                DataProvider.State.STARTED->null
+                DataProvider.State.STOPPED->"追踪已停止，请重新连接"
+                else->"等待追踪器就绪"
+            }
             else->"等待系统提供追踪数据"
         }
 

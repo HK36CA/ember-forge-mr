@@ -1,5 +1,6 @@
 package com.pondledger.mr
 
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.roundToLong
@@ -257,13 +258,14 @@ internal class ForgeStroke {
     private var approachMs=0L
     private var lead:HammerPose?=null
     private var leadMs=0L
+    private var leadSettled=false
     private var armedAt:Long?=null
     private var spent=false
     private var returnedLow=false
     val primed:Boolean get()=armedAt!=null && !spent
     val tracking:Boolean get()=previous!=null
-    fun reset() { previous=null;lead=null;approach=null;armedAt=null;spent=false;returnedLow=false }
-    fun consume() { armedAt=null;lead=null;approach=null;spent=true;returnedLow=false }
+    fun reset() { previous=null;lead=null;leadSettled=false;approach=null;armedAt=null;spent=false;returnedLow=false }
+    fun consume() { armedAt=null;lead=null;leadSettled=false;approach=null;spent=true;returnedLow=false }
 
     /** A short tap can bottom out between two tracking ticks. Fit the local turn to three
      * observed face centres, only within those ticks and only close to the actual steel.
@@ -349,6 +351,38 @@ internal class ForgeStroke {
         return null
     }
 
+    /** A fast return to the same raised rest height can clip both outside velocities.
+     * Only use this fallback with a measured pause before a, regular sampling and two
+     * fast, near-vertical legs. A quintic Hermite turn with zero end acceleration has
+     * midpoint (b+c)/2 + 5/32 * (incoming - outgoing) in sample units. Only trace to
+     * that midpoint, never to a deeper off-centre minimum inferred from the fit. */
+    private fun clippedTurn(a:HammerPose,b:HammerPose,c:HammerPose,d:HammerPose,
+                            l:Long,m:Long,r:Long,plane:Float,spot:BladeSpot?,shape:Int):HammerImpact?{
+        val shortest=minOf(l,m,r)
+        if(shortest<6L || maxOf(l,m,r)>minOf(19L,shortest+1L))return null
+        if(abs(a.face.y-d.face.y)>.003f || a.face.y-plane<.038f)return null
+        if(!a.headDescendsTo(b) || !d.headDescendsTo(c))return null
+        if(b.faceNormal.y>-.67f || c.faceNormal.y>-.67f)return null
+        val p=b.face
+        val q=c.face
+        val fall=a.face-p
+        val rise=d.face-q
+        if(fall.y/l !in .0045f.. .011f || rise.y/r !in .0045f.. .011f)return null
+        val span=q-p
+        if(span.x*span.x+span.z*span.z>.0004f ||
+            fall.x*fall.x+fall.z*fall.z>.0016f || rise.x*rise.x+rise.z*rise.z>.0016f)return null
+        // Use the mean interval to suppress timestamp rounding. Bound the missing
+        // sag by a*t²/8 (1.25 m/s per ms) and cap it at 30 mm even on a slow device.
+        val dt=(l+m+r)/3f
+        val sag=minOf((fall.y+rise.y)*(5f/32f),.00125f*dt*dt/8f,.030f)
+        val mid=(p+q)*.5f-Point(0f,sag,0f)
+        if(mid.y>(spot?.contact?.y ?: plane))return null
+        val bottom=HammerPose.atFace(mid,b.rotation.blend(c.rotation,.5f),b.calibration)
+        val hit=BladeSpot.trace(b,bottom,spot,shape,measured=false) ?: return null
+        contactAt=sampled-r-m+(m*.5f*hit.fraction).roundToLong()
+        return hit
+    }
+
     /** Contact requires a real lift and the down-facing tool, including on a single 90/120 Hz tick. */
     fun update(pose:HammerPose,now:Long,spot:BladeSpot?,shape:Int=spot?.shape ?: -1):HammerImpact? {
         interrupted=false
@@ -370,6 +404,7 @@ internal class ForgeStroke {
             (jump!=null && jump.dot(jump)>maxTravel*maxTravel)){
             interrupted=last!=null
             lead=null
+            leadSettled=false
             approach=null
             armedAt=if(lifted && !spent)now else null
             if(h<.018f)returnedLow=true
@@ -379,6 +414,8 @@ internal class ForgeStroke {
         val dt0=approachMs
         val start=lead
         val earlier=leadMs
+        val settled=leadSettled
+        leadSettled=start!=null && before!=null && earlier in 6L..19L && abs(start.face.y-before.face.y)<=.003f
         lead=before
         leadMs=dt0
         approach=last
@@ -386,8 +423,10 @@ internal class ForgeStroke {
         val down=(last.face.y-point.y)*1000f/elapsed
         val ready=armedAt
         if(!spent && ready!=null && now-ready<=550 && down<-.65f && before!=null){
-            val recovered=rebound(before,last,pose,dt0,elapsed,plane,spot,shape)
-                ?: if(start!=null)shortArc(start,before,last,pose,earlier,dt0,elapsed,plane,spot,shape) else null
+            val recovered=rebound(before,last,pose,dt0,elapsed,plane,spot,shape) ?: start?.let {
+                shortArc(it,before,last,pose,earlier,dt0,elapsed,plane,spot,shape)
+                    ?: if(settled)clippedTurn(it,before,last,pose,earlier,dt0,elapsed,plane,spot,shape) else null
+            }
             if(recovered!=null){
                 consume()
                 returnedLow=!lifted

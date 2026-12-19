@@ -53,8 +53,8 @@ internal fun CabinetPanel(s:ForgeSession){
                                     StarText("展位 ${i+1} · 待布置",18,mist)
                                 }
                             }else{
-                                BladePreview(work.look,Modifier.weight(1f).fillMaxWidth())
-                                StarText(work.look.formName+" · "+work.look.styleName,16,light,true)
+                                BladePreview(work.showLook,Modifier.weight(1f).fillMaxWidth())
+                                StarText(work.look.formName+" · "+work.showLook.styleName,16,light,true)
                                 StarText((if(c.eligible(work))"主题达成   " else "")+"+${work.grade}    ${compactPoints(work.value)}",
                                     15,if(c.eligible(work))mist else honey)
                             }
@@ -113,14 +113,14 @@ private fun ColumnScope.CabinetPicker(s:ForgeSession,b:Museum,slot:Int,items:Lis
                     val work=list[i]
                     val at=b.ids.indexOf(work.id)
                     val flag=if(at>=0)"展位 ${at+1}" else if(c.eligible(work))"主题" else "+${work.grade}"
-                    Key("${work.look.formName} · ${work.look.styleName}   $flag",Modifier.fillMaxWidth(),i==selected){selected=i}
+                    Key("${work.look.formName} · ${work.showLook.styleName}   $flag",Modifier.fillMaxWidth(),i==selected){selected=i}
                 }
             }
         }
         Column(Modifier.weight(1f).fillMaxHeight(),horizontalAlignment=Alignment.CenterHorizontally,
             verticalArrangement=Arrangement.spacedBy(6.dp)){
-            BladePreview(item.look,Modifier.fillMaxWidth().weight(1f))
-            StarText("${item.look.formName} · ${item.look.styleName}   +${item.grade}",18,honey,true)
+            BladePreview(item.showLook,Modifier.fillMaxWidth().weight(1f))
+            StarText("${item.look.formName} · ${item.showLook.styleName}   +${item.grade}",18,honey,true)
             StarText("${compactPoints(item.value)} 剑值   ·   精准 ${item.makerMarks}   ·   "+if(c.eligible(item))"符合主题" else "常规藏品",16,mist)
             val old=b.ids.indexOf(item.id)
             Key(if(old==slot)"已在本展位" else if(old<0)"放到第 ${slot+1} 展位" else "与第 ${old+1} 展位交换",

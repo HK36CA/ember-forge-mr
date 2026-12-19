@@ -85,8 +85,8 @@ private fun ColumnScope.ArrangeExhibit(s:ForgeSession,b:TourBook){
         Column(Modifier.weight(.42f),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
             val item=trio[selected]
             if(item!=null){
-                BladePreview(item.look,Modifier.fillMaxWidth().weight(1f))
-                StarText(item.look.formName+" · "+item.look.styleName,16,azure,true)
+                BladePreview(item.showLook,Modifier.fillMaxWidth().weight(1f))
+                StarText(item.look.formName+" · "+item.showLook.styleName,16,azure,true)
             }else{
                 Box(Modifier.weight(1f),contentAlignment=Alignment.Center){
                     StarText(if(collection.size<3)"先收藏三件不同的作品。锻造首锤显形后就能收藏。"
@@ -106,7 +106,7 @@ private fun ColumnScope.ArrangeExhibit(s:ForgeSession,b:TourBook){
                     val seat=b.seats.indexOf(item.id)
                     val tag=if(seat>=0)"${seats[seat]}位" else "#${idx+1}"
                     val badge=if(rule.match(item))"★" else "☆"
-                    Key("$badge $tag   ${item.look.formName}  ·  ${item.look.styleName}  +${item.grade}",
+                    Key("$badge $tag   ${item.look.formName}  ·  ${item.showLook.styleName}  +${item.grade}",
                         Modifier.fillMaxWidth(),seat==selected){
                         s.arrange(selected,item.id)
                         if(seat<0){
@@ -158,9 +158,9 @@ internal fun ExhibitPanel(s:ForgeSession){
                     .padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
                     StarText((if(met)"★ " else "☆ ")+rule.label,18,if(met)honey else mist,true)
                     if(item!=null){
-                        BladePreview(item.look,Modifier.fillMaxWidth().weight(1f))
+                        BladePreview(item.showLook,Modifier.fillMaxWidth().weight(1f))
                         StarText(item.look.formName,19,azure,true)
-                        StarText(item.look.styleName,16)
+                        StarText(item.showLook.styleName,16)
                     }
                 }
             }

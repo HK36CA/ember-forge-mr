@@ -2,6 +2,8 @@ package com.pondledger.mr
 
 import android.content.SharedPreferences
 import androidx.compose.runtime.*
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 internal enum class RigStep { CONNECT, MOUNT, ALIGN, OFFSET, TRY }
 internal data class TrackerCard(val id:Long,val connected:Boolean,val battery:Float?,val live:Boolean,val side:Int)
@@ -12,6 +14,8 @@ internal class TrackerRig(prefs:SharedPreferences,private val hub:TrackerSource=
     private val hold=AlignmentHold()
     private val ids=mutableStateListOf<Long?>(null,null)
     private val profiles=mutableStateListOf(HammerCalibration(),HammerCalibration())
+    // Undo belongs to this setup visit and binding. Only the active offsets are persisted.
+    private val beforeR2=mutableStateListOf<Point?>(null,null)
     private var recover=false
     private var wasAtBench=false
     private var epoch=0
@@ -31,6 +35,10 @@ internal class TrackerRig(prefs:SharedPreferences,private val hub:TrackerSource=
     var revision by mutableIntStateOf(0);private set
     val preview get()=visible && enabled && step in RigStep.ALIGN..RigStep.TRY
     val atTarget get()=preview && step==RigStep.TRY && shots.size<3
+    private val acceptsR2 get()=preview && step==RigStep.OFFSET && bound(side) &&
+        profile(side).ready && profile(side).mount==TrackerMount.HEAD
+    val atR2 get()=acceptsR2 && profile(side).offset==R2_OFFSET
+    val canUndoR2 get()=acceptsR2 && beforeR2[side]!=null
     fun profile(side:Int)=profiles[side]
     fun bound(side:Int)=ids[side]!=null
     fun live(side:Int)=ids[side]?.let{id->cards.any{it.id==id && it.live}}==true
@@ -57,6 +65,7 @@ internal class TrackerRig(prefs:SharedPreferences,private val hub:TrackerSource=
         step=RigStep.CONNECT
         cards=emptyList()
         ids[0]=null;ids[1]=null
+        beforeR2.fill(null)
         recover=true
         side=primary
         status="等待系统分配追踪器"
@@ -64,6 +73,7 @@ internal class TrackerRig(prefs:SharedPreferences,private val hub:TrackerSource=
     }
     fun disable(){
         leaveSetup()
+        beforeR2.fill(null)
         enabled=false
         hub.close()
         recover=false
@@ -76,6 +86,7 @@ internal class TrackerRig(prefs:SharedPreferences,private val hub:TrackerSource=
     }
     fun leave(){
         visible=false
+        beforeR2.fill(null)
         if(enabled && !bound(0) && !bound(1))disable() else leaveSetup()
     }
     override fun close(){disable()}
@@ -109,6 +120,7 @@ internal class TrackerRig(prefs:SharedPreferences,private val hub:TrackerSource=
             return
         }
         val c=store.read(side,id)
+        if(ids[side]!=id)beforeR2[side]=null
         ids[side]=id
         profiles[side]=c
         store.save(side,id,c)
@@ -117,6 +129,7 @@ internal class TrackerRig(prefs:SharedPreferences,private val hub:TrackerSource=
         notice=if(c.ready)"${sideName(side)}手已绑定，请确认安装方向" else "${sideName(side)}手已绑定，请选择绑法并校准"
     }
     fun unbind(){
+        beforeR2[side]=null
         ids[side]=null
         profiles[side]=HammerCalibration()
         store.forget(side)
@@ -138,6 +151,7 @@ internal class TrackerRig(prefs:SharedPreferences,private val hub:TrackerSource=
     }
     fun mount(value:TrackerMount){
         if(value==profile(side).mount)return
+        beforeR2[side]=null
         update(HammerCalibration(mount=value))
         notice="安装方式已更改，请重新校准"
     }
@@ -175,6 +189,20 @@ internal class TrackerRig(prefs:SharedPreferences,private val hub:TrackerSource=
         update(c.copy(offset=next))
     }
     fun zero(){update(profile(side).copy(offset=Point(0f,0f,0f)))}
+    fun applyR2(){
+        if(!acceptsR2 || atR2)return
+        val c=profile(side)
+        beforeR2[side]=c.offset
+        update(c.copy(offset=R2_OFFSET))
+        notice="${sideName(side)}手已使用 R2 预设，请对准靶心试锤。"
+    }
+    fun undoR2(){
+        if(!acceptsR2)return
+        val previous=beforeR2[side] ?: return
+        beforeR2[side]=null
+        update(profile(side).copy(offset=previous))
+        notice="已恢复${sideName(side)}手应用 R2 前的三轴偏移。"
+    }
     fun retry(){changed()}
 
     private fun settle(device:TrackerDevice?,bench:BenchPlacement){
@@ -198,10 +226,44 @@ internal class TrackerRig(prefs:SharedPreferences,private val hub:TrackerSource=
 
     fun mark(event:DojoMark):Boolean {
         if(!atTarget || event.source!=4+side || !live(side) || event.fault!=null ||
+            !event.x.isFinite() || !event.z.isFinite() ||
             event.at<=(shots.lastOrNull()?.at ?: Long.MIN_VALUE))return false
         shots=shots+event
-        notice=if(shots.size==3)"试锤完成，平均偏差 ${shots.sumOf{it.range}/3} 毫米" else event.offset()
+        notice=if(shots.size==3)"试锤完成，偏移设置保持不变。" else event.offset()
         return true
+    }
+
+    /** DojoMark is face minus target, in bench axes. Suggest one small opposite step,
+     * only on the axis with the strongest bias shared by all three hits. */
+    fun trialAdvice():String {
+        if(shots.size!=3)return ""
+        fun bias(axis:(DojoMark)->Float):Int {
+            val low=(shots.minOf(axis)*1000f).roundToInt()
+            val high=(shots.maxOf(axis)*1000f).roundToInt()
+            return when {
+                low>=4->low
+                high<=-4->high
+                else->0
+            }
+        }
+        val x=bias{it.x}
+        val z=bias{it.z}
+        if(x==0 && z==0)return if(shots.all{it.range<=5})"落点接近靶心，可以保留当前设置。"
+            else "三锤没有一致偏向。保持锤面朝下，再试三次。"
+        val horizontal=abs(x)>=abs(z)
+        val error=if(horizontal)x else z
+        val offset=profile(side).offset
+        val current=((if(horizontal)offset.x else offset.z)*1000f).roundToInt()
+        val room=if(error>0)250+current else 250-current
+        if(room<=0)return "偏移已到边界，请检查安装位置并重新校准朝向。"
+        val amount=if(abs(error)>=10 && room>=5)5 else 1
+        val (miss,correction)=when {
+            horizontal && x>0->"右" to "X 左移"
+            horizontal->"左" to "X 右移"
+            z>0->"近" to "Z 远离"
+            else->"远" to "Z 靠近"
+        }
+        return "三锤都偏$miss，回上一步试试 $correction $amount 毫米。"
     }
 
     // No "first device is left" assumption. A new ID always requires the player to identify it.
@@ -272,6 +334,8 @@ internal class TrackerRig(prefs:SharedPreferences,private val hub:TrackerSource=
 
     companion object {
         const val TEST_ROUND= -690
+        // R2 top mount, aligned pose. Nominal geometry, not a measured tracker origin.
+        private val R2_OFFSET=Point(0f,-.114f,0f)
         private val NO_INPUT=HammerInputFrame()
     }
 }

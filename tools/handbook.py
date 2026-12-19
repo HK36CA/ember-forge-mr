@@ -30,6 +30,20 @@ if check:
     assert titles.keys()==old.keys() and all(all(row[k]==old[id][k] for k in ['title','path','steps']) for id,row in titles.items())
 dest.mkdir(parents=True,exist_ok=True)
 template=(tools/'handbook.html').read_text(encoding='utf8').replace('@v@',version)
+# The offline recipe viewer follows the game's saved order, routes and colors.
+finishes=(src.parent/'SwordSeals.kt').read_text(encoding='utf8')
+inkRules=(src.parent/'SealRun.kt').read_text(encoding='utf8')
+def palette(key):
+    match=re.search(r'val '+key+r'\s*=\s*intArrayOf\(([^)]*)\)',finishes)
+    return ['#'+c for c in re.findall(r'0x([0-9a-fA-F]{6})\b',match[1])]
+colors=[palette(k) for k in ('blades','trims','lights','grips')]
+stampNames=re.findall(r'"([^"]+)"',re.search(r'val titles\s*=\s*listOf\(([^)]+)\)',finishes)[1])
+recipes=[dict(name=name,path=[int(v) for v in path.split(',')]) for name,path in
+    re.findall(r'[A-Z]+\("([^"]+)",\s*listOf\(([0-4,\s]+)\)\)',inkRules)]
+assert len(set(stampNames))==27 and len(recipes)==3 and all(len(a['path'])==4 for a in recipes)
+assert all(len(p)==3 for p in colors)
+sealData=dict(names=stampNames,inks=recipes,colors=colors)
+template=template.replace('@sealdata@',json.dumps(sealData,ensure_ascii=False).replace('</','<\\/'))
 template=template.replace('@topics@',json.dumps(panels,ensure_ascii=False).replace('</','<\\/'))
 for atlas in ['lesson','advanced','places','dojo']:
     png=(root/('app/src/main/res/drawable-nodpi/kiln_'+atlas+'.png')).read_bytes()

@@ -499,6 +499,9 @@ internal fun ForgeStage(
                         var ignited=false
                         when(event.type) {
                             ForgeInputAction.Use->if(event.station==0 && !config.dragon) {
+                                // A seal, trial fit or dojo stroke must carry an observed face
+                                // contact. A stale button press cannot stand in for the mark.
+                                if (config.dojoId != 0 && event.drill == null) return@hit
                                 val echo=binding.picking.echoPose
                                 val partner=binding.picking.partnerPose
                                 models.showHammer(binding.picking.hammerPose,echo,partner)

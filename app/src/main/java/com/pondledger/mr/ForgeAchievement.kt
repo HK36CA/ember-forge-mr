@@ -303,7 +303,12 @@ enum class ForgeAchievement(val title: String, val requirement: String, val secr
     KITE_KNOT("东风初起","同一件晴鸢兵器集齐左、中、右三段风印并交付。"),
     KITE_WORK("十二花信","交付 12 件集齐风印的晴鸢兵器。"),
     KITE_ART("双燕报春","先后施放引线和报春。","双燕在空中相遇。"),
-    HIDDEN_KITE("纸上有眼","仅用前三锤，精准点亮左、中、右三段风印。","让燕子第一次展翼就走遍三方。")
+    HIDDEN_KITE("纸上有眼","仅用前三锤，精准点亮左、中、右三段风印。","让燕子第一次展翼就走遍三方。"),
+    SEAL_FIRST("旧剑新铭","给一把藏剑完成三火刻铭并落款。"),
+    SEAL_RAINBOW("三色同炉","在一次落款中用齐朱焰、碧潮与紫电。"),
+    SEAL_MASTER("十二声清响","落款时三火共十二锤全部精准。"),
+    SEAL_ALBUM("一剑千面","让同一件藏品解锁全部 27 种铭号。"),
+    SEAL_SECRET("三生万物","让同一把剑拥有长明昼火、沧海澄澜和九霄奔雷。","一把剑，三次落款。每次只用一种颜色。")
 }
 
 /** Facts visible in an old save can be restored. One-off deeds are supplied by the action that succeeded. */
@@ -663,6 +668,22 @@ internal fun ForgeAccount.recordAchievements(
         if (collection.isNotEmpty()) {
             if (collection.count { it.favorite } >= 6) found.add(ForgeAchievement.CABINET)
             found.add(ForgeAchievement.COLLECTOR)
+            for (sword in collection) {
+                val seals = sword.seals
+                if (seals.count == 0) continue
+                found.add(ForgeAchievement.SEAL_FIRST)
+                if (seals.count == 27) found.add(ForgeAchievement.SEAL_ALBUM)
+                if (seals.best(0) >= 0 && seals.best(13) >= 0 && seals.best(26) >= 0)
+                    found.add(ForgeAchievement.SEAL_SECRET)
+                if (ForgeAchievement.SEAL_MASTER !in found && (0..26).any { seals.best(it) == 12 })
+                    found.add(ForgeAchievement.SEAL_MASTER)
+                if (ForgeAchievement.SEAL_RAINBOW !in found && (0..26).any { code ->
+                    val a = code / 9
+                    val b = code / 3 % 3
+                    val c = code % 3
+                    a != b && a != c && b != c && seals.best(code) >= 0
+                }) found.add(ForgeAchievement.SEAL_RAINBOW)
+            }
             if (ForgeAchievement.FOUR_FORMS !in found &&
                 collection.asSequence().map { it.look.appearance.shape }.distinct().take(4).count() == 4
             ) found.add(ForgeAchievement.FOUR_FORMS)

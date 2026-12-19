@@ -7,9 +7,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.pondledger.mr.*
 import kotlin.math.*
@@ -29,6 +32,7 @@ internal fun guideFor(page:Page):String=when(page){
     Page.SEASONS->"season"; Page.RAIL->"rail"; Page.CIRCUIT->"circuit"; Page.CABINET->"cabinet"
     Page.SET_VIEW->"set"; Page.STANZA->"verse"; Page.GARDEN->"garden"; Page.RELAY->"relay"
     Page.TALES->"tales"; Page.MARKET->"market"; Page.MINE->"mine"; Page.SPIRE->"spire"; Page.DOJO->"dojo"
+    Page.SEAL->"seal"
 }
 
 internal fun tableArticle(g:ForgeGame):String=when{
@@ -69,11 +73,20 @@ internal fun GuideFocus(id:String){
 @Composable
 internal fun HelpButton(s:ForgeSession,override:String?=null,label:String="指引"){
     val owner=localPlace.current
-    Key(label){s.academy.openAt(override ?: owner?.id ?: openingTopic(s))}
+    Key(label){
+        val topic=override ?: owner?.id ?: openingTopic(s)
+        if(s.page==Page.SEAL)s.pauseSeal()
+        s.academy.openAt(topic)
+    }
 }
 
 private fun openingTopic(s:ForgeSession):String{
     if(s.page==Page.DOJO)return s.dojo.article
+    if(s.page==Page.SEAL)return when(s.seal?.step){
+        SealStep.PLAY,SealStep.RETRY->"seal_path"
+        SealStep.FINISH->"seal_book"
+        else->"seal"
+    }
     s.lesson?.let{return it.article}
     if(s.page==Page.TABLE)s.game?.let{return tableArticle(it)}
     if(s.page==Page.HOME)return when(s.homeTab){
@@ -107,7 +120,7 @@ internal fun GuideHost(s:ForgeSession,content:@Composable ()->Unit){
         !it.council && !it.pickingCard && !it.inHarbor &&
             !((it.airborne || it.tournament) && it.phase in listOf(Phase.LOST,Phase.WON))
     }==true
-    val nativeHelp=main || s.page==Page.DOJO || s.lesson!=null || work || s.page==Page.GUIDE || s.page==Page.VISTAS
+    val nativeHelp=main || s.page==Page.DOJO || s.page==Page.SEAL || s.lesson!=null || work || s.page==Page.GUIDE || s.page==Page.VISTAS
     CompositionLocalProvider(localPlace provides location){
         Box(Modifier.fillMaxSize()){
             // Measure without placement while the handbook is in front. No pointer targets, no lost scroll positions.
@@ -303,6 +316,11 @@ private fun GuideArticle(s:ForgeSession){
             Column(Modifier.width(238.dp),verticalArrangement=Arrangement.spacedBy(11.dp)){
                 val plate=Modifier.weight(1f).fillMaxWidth()
                 when(topic.id){
+                    "seal","seal_path","seal_book"->SealArticleArt(s,topic.id,plate)
+                    "tracker_r2"->{
+                        R2ArticleArt(plate)
+                        StarText("参考起点  ·  Y −114 mm",17,seaGlass,true)
+                    }
                     "tracker","tracker_mount","tracker_aim"->{
                         val mount=when{
                             topic.id=="tracker_mount" && page==0->TrackerMount.HAND
@@ -345,5 +363,75 @@ private fun GuideArticle(s:ForgeSession){
                 }
             }
         }
+    }
+}
+
+/** A fixed example on this sword. Reading the colour order never equips the example. */
+@Composable
+private fun SealArticleArt(s:ForgeSession,id:String,modifier:Modifier){
+    val original=s.sealSword?.look ?: remember{BladeLook(17L,form=0)}
+    // 朱焰, 碧潮, 紫电 in that order.
+    val code=5
+    Column(modifier,verticalArrangement=Arrangement.SpaceEvenly,horizontalAlignment=Alignment.CenterHorizontally){
+        if(id=="seal_path"){
+            val positions=listOf("左端","偏左","中央","偏右","右端")
+            for(ink in SealInk.entries){
+                StarText(ink.title,17,lanternGold,true)
+                StarText(ink.path.joinToString(" → "){positions[it]},16,seaGlass,true)
+            }
+        }else if(id=="seal"){
+            val parts=listOf("刃色","金饰","辉光")
+            for((i,ink) in SealInk.entries.withIndex()){
+                StarText("第${i+1}火   "+parts[i]+"   ·   "+ink.title,16,seaGlass,true)
+                BladePreview(SwordSeals.preview(original,code,i+1),Modifier.weight(1f).fillMaxWidth())
+            }
+        }else{
+            StarText("原貌",17,quietBlue,true)
+            BladePreview(original,Modifier.weight(1f).fillMaxWidth())
+            StarText("示例   ·   "+SwordSeals.title(code),17,lanternGold,true)
+            BladePreview(SwordSeals.preview(original,code),Modifier.weight(1f).fillMaxWidth())
+        }
+    }
+}
+
+/** The R2 puck is above the head. Measure to the underside of the soft pad, not the grip. */
+@Composable
+private fun R2ArticleArt(modifier:Modifier){
+    val light=seaGlass
+    val metal=quietBlue
+    val pad=lanternGold
+    val base=warmWhite
+    Canvas(modifier.semantics{contentDescription="R2 侧视图，从顶部追踪器中心向下量到软底下沿"}){
+        val scale=min(size.width/234f,size.height/166f)
+        if(scale<=0f)return@Canvas
+        fun p(x:Int,y:Int)=center+Offset((x-117)*scale,(y-83)*scale)
+        fun line(x:Int,y:Int,u:Int,v:Int,c:Color=metal,w:Int=4){
+            drawLine(c,p(x,y),p(u,v),w*scale,StrokeCap.Round)
+        }
+        // Side profile, with the handle shortened to give the two endpoints more room.
+        line(14,67,102,67,metal,17)
+        line(15,67,62,67,base,22)
+        repeat(5){line(19+it*10,58,19+it*10,76,metal,3)}
+        line(94,65,106,41)
+        line(106,41,178,41)
+        line(178,41,172,101)
+        line(172,101,157,122)
+        line(94,67,112,105)
+        line(112,105,127,122)
+        line(142,42,142,64)
+        line(142,64,127,84,pad)
+        line(127,84,142,105,pad)
+        line(142,105,157,84,pad)
+        line(157,84,142,64,pad)
+        line(142,105,142,122)
+        line(114,34,170,34,pad,7)
+        line(130,21,154,21,base,18)
+        line(125,127,159,127,pad,11)
+        line(120,141,164,141,base,13)
+        for(y in listOf(21,148))line(142,y,220,y,light,2)
+        drawCircle(light,7*scale,p(142,21),style=Stroke(3*scale))
+        line(210,21,210,148,light,4)
+        line(201,136,210,148,light,4)
+        line(219,136,210,148,light,4)
     }
 }

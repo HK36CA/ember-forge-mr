@@ -7,6 +7,35 @@ class TrackerCaptureTest {
     private val boot=1_810_000_000_000L
     private fun raw(y:Float)=HammerPose(Point(.3f,y,-.5f),HammerRotation.pitch(-90f))
 
+    @Test fun assignmentSurvivesFocusChangesAndConsumesOnlyOneResult(){
+        val cancelled=TrackerCapture(1)
+        cancelled.clear(70L)
+        assertTrue(cancelled.awaiting)
+        assertFalse(cancelled.unassigned)
+        cancelled.complete(emptyList(),90L)
+        cancelled.clear(100L)
+        cancelled.complete(listOf(2L),110L)
+        assertFalse(cancelled.awaiting)
+        assertTrue(cancelled.unassigned)
+        assertEquals(TrackerCapture.UNASSIGNED,cancelled.drain(110L).status)
+
+        val feed=TrackerCapture(2)
+        feed.battery(2L,.3f)
+        feed.battery(3L,.8f)
+        feed.connection(3L,false,60L)
+        feed.clear(70L)
+        feed.complete(listOf(2L,3L),90L)
+        feed.frame(boot+100L,boot+100L,100L){raw(.9f)}
+        feed.complete(emptyList(),110L)
+        val devices=feed.drain(110L).devices
+        assertFalse(feed.unassigned)
+        assertEquals(.3f,devices.first().battery)
+        assertNotNull(devices.first().pose)
+        assertFalse(devices.last().connected)
+        assertNull(devices.last().battery)
+        assertNull(devices.last().pose)
+    }
+
     @Test fun simultaneousArrivalsUseSensorTimeAndKeysOnlyIdentifyAssignedDevices(){
         val feed=TrackerCapture(2)
         feed.assign(listOf(9876543210L,9876543210L,5L,8L),90L)
@@ -57,6 +86,24 @@ class TrackerCaptureTest {
         feed.assign(listOf(7L),140L)
         send(150L)
         assertEquals(7L,feed.drain(150L).devices.single().id)
+    }
+
+    @Test fun aDelayedLiftFromBeforeTimeoutCannotArmTheNextStrike(){
+        val feed=TrackerCapture(1)
+        feed.assign(listOf(1L),90L)
+        feed.frame(boot+100L,boot+100L,100L){raw(.9f)}
+        val first=feed.drain(100L).devices.single()
+        val lost=feed.drain(197L).devices.single()
+        assertNull(lost.pose)
+        assertNotEquals(first.path.epoch,lost.path.epoch)
+        // This sample is still within the 96 ms age limit, but predates the observed loss.
+        feed.frame(boot+110L,boot+198L,198L){raw(1.2f)}
+        assertNull(feed.drain(198L).devices.single().pose)
+        feed.frame(boot+200L,boot+202L,202L){raw(.88f)}
+        val recovered=feed.drain(202L).devices.single()
+        assertEquals(200L,recovered.at)
+        assertEquals(lost.path.epoch,recovered.path.epoch)
+        assertTrue(recovered.path.intermediate.isEmpty())
     }
 
     @Test fun expirationClockChangesAndRelocationDiscardThePreviousTrajectory(){

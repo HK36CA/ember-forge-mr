@@ -12,8 +12,8 @@ android {
         applicationId = "com.pondledger.mr"
         minSdk = 35
         targetSdk = 35
-        versionCode = 58
-        versionName = "6.9.0"
+        versionCode = 59
+        versionName = "6.10.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }
